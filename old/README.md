@@ -1,4 +1,96 @@
 # spoty
+
+## Data archive audit (2026-11-30)
+
+This directory is historical. The sections below describe the archived
+implementation, not the current root application and `spoty-data` workflow.
+
+The audit inventoried 598 files and decoded all 159 listening-event sources:
+131 encrypted files, nine CSVs, 18 SQLite databases and one text export.
+All 12,995 distinct source events are now represented in `spoty-data`.
+The recovery added 534 listens from 2026-04-13 14:56:04 through
+2026-04-26 14:25:29 UTC, bringing the published total to 14,407.
+It also added 24 tracks, 10 artists and 17 albums.
+
+The old SQLite/text timestamps require the +7,200-second correction documented
+in [TODO.md](TODO.md) on 2026-10-15. Applying it reproduced all five event fields
+for 6,978 existing listens; importing the raw timestamps would have created
+false duplicates. Current CSVs and encrypted captures must not receive this
+correction.
+
+Recovery was published in
+[spoty-data commit a1782ed](https://github.com/luiscaballeroramos/spoty-data/commit/a1782ed7f9943fbc79a1e1079d40868bdd5b495a)
+and read back through the dashboard reader before cleanup.
+Only 18 fully represented files were removed: 14 event-only SQLite databases,
+three PostgreSQL listening-event CSVs and the text export (3,670,002 bytes).
+[The cleanup receipt](listening_event_sources_20261111/cleanup_20261130.json)
+records their hashes, row counts, transformations and destination.
+Git history was not rewritten.
+
+### Catalog recovery (2026-11-30)
+
+The Neon catalog exports added 1,526 tracks, 512 artists and 759 albums to
+`spoty-data`. Track lists were extended for 20 existing albums from Neon and
+three more albums from the retained SQLite snapshots. All track, artist and
+album IDs in these sources are now present in `spoty-data`.
+
+Eight conflicting fields kept their destination values: one track duration,
+six album image lists and one album artist list. Their historical values remain
+in the backups. Repeated image URLs were deduplicated. No listening events
+changed; at this snapshot 146 listened track IDs (176 plays) still lack catalog
+metadata.
+
+The catalog was published in
+[spoty-data commit 3f6f8b9](https://github.com/luiscaballeroramos/spoty-data/commit/3f6f8b9726fbf3a42ea66f8d04d652ac513e6309)
+and completed in
+[commit 48cabe8](https://github.com/luiscaballeroramos/spoty-data/commit/48cabe8f34577de64c97544618d87f7223ed3906).
+Both were checked through the dashboard reader.
+
+### Data that must remain
+
+- All 131 encrypted files and six raw CSVs contain original Spotify JSON with
+  information outside the current schema, including external identifiers.
+- Four SQLite databases retain catalog differences or favorites. Their audio
+  feature columns are empty; the column names alone do not establish coverage.
+- The Neon and SQLite catalog backups retain historical field variants even
+  though their track, artist and album IDs are represented in the current
+  catalog. Provider responses, genre taxonomy, favorites and acquisition
+  metadata also remain outside the four current CSVs.
+- Export manifests now distinguish retained, migrated and previously absent
+  tables. One historical partial copy already lacked 14 tables; cleanup did
+  not remove those. The source inventory marks removed files explicitly.
+
+Approximate remaining sizes:
+
+| Folder | MiB | Content |
+| --- | ---: | --- |
+| `data` | 3.67 | Original plain/encrypted captures |
+| `database_backups` | 846.65 | Partial Neon export with catalog and enrichment |
+| `listening_event_sources_20261111` | 1099.04 | Historical snapshots, captures and audit receipt |
+| `external data` | 820.29 | Audio-feature and genre datasets |
+| `outputs` | 25.11 | Provider-response examples |
+
+### Empty-directory cleanup
+
+On 2026-11-30, these four empty directories were removed without deleting data:
+`build/bdist.win-amd64`, `experiments/smarterplaylists/__pycache__`,
+`listening_event_sources_20261111/git_history/text`, and `outputs/chart`.
+Build/cache/output folders may be recreated by their tools.
+
+### Proposed next steps, not applied
+
+For the dashboard, prioritize a day-of-week/hour heatmap with an explicit
+display timezone, first-listened versus repeated tracks, and listening context
+breakdowns. Keep capture gaps distinct from proven inactivity. At the audit
+snapshot, 149 listened track IDs lacked catalog metadata (179 events); 147 of
+those IDs came from this recovery. Show coverage rather than hiding these plays.
+
+Audio-feature and genre views need a separate, provenance-preserving import.
+At that snapshot, the external database matched 576 of the 7,308 listened track
+IDs by Spotify ID (about 7.9%); it is not representative of the entire history.
+Twelve of the 147 newly recovered IDs missing catalog metadata had external
+feature rows that could be reviewed, without guessing matches from names.
+
 ## CSV/Git migration prototype
 
 The production app and workflows have **not** switched away from Neon yet.

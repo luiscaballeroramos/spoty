@@ -87,9 +87,10 @@ artists, with a single song counter.
 The dashboard uses the responsive layout API developed in the adjacent
 `streamlit-template` project, included locally in [layouts.py](layouts.py) so
 the app does not depend on a sibling folder at runtime. In landscape, metrics
-and the growth chart use the full width, the calendar and top songs share a
-row, and recent plays use the full width. In portrait, those regions stack
-automatically. The layout is fluid so the full dashboard scrolls as a page.
+and the growth chart use the full width, the monthly calendar and selected-day
+details share a row, and the top songs, artists and albums share the next row.
+Recent plays use the full width. In portrait, those regions stack automatically.
+The layout is fluid so the full dashboard scrolls as a page.
 
 The combined chart shows daily registered plays as bars and cumulative distinct
 listened songs, artists and albums as lines, with independent y-axes. The bar
@@ -108,9 +109,12 @@ one-, six- and twelve-month windows, and seven days including today for the
 last-seven-days window. Each bar spans its full UTC day.
 Days without saved plays are shown as zero, not proof of no actual listening.
 
-The horizontal top-10 chart counts plays across the entire saved history,
-shows its UTC date range, and labels each song with its artists and play count.
-Hover over a bar to read the full song and artist names.
+The three horizontal top-10 charts count plays across the entire saved history
+and show its UTC date range. Each song play counts once for its album and once
+for every distinct associated artist, so artist totals can exceed total plays.
+Plays without an associated artist or album are omitted from that ranking.
+Missing catalog names are displayed as IDs. Hover over a bar to read the full
+song, artist or album name and its play count.
 
 The monthly listening calendar opens on the latest month with saved plays.
 Use the arrows beside the month/year heading or the separate **Año** and
@@ -122,6 +126,14 @@ and years share this scale and legend, including empty months; when the
 historical maximum is one, it stays green.
 Hover over a day for its date and exact count. Black cells mean
 zero saved records, not necessarily zero actual listening: capture gaps may exist.
+
+The **Detalle de un día** panel defaults to the latest day with saved plays.
+Choose any UTC date between the first and last saved days to see its registered
+plays by hour, distinct songs, artists and albums, and one most-played song.
+Expand the daily list to see each play's UTC time, song and artists. Missing
+metadata can make artist and album counts incomplete; song or artist IDs are
+shown when names are unavailable. A day without records has a zero-filled
+hourly chart, but capture gaps mean this does not prove no music was played.
 
 Install the dashboard dependencies and start it from the repository root:
 

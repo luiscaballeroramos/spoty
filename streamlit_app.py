@@ -27,19 +27,23 @@ MONTH_NAMES = (
 )
 HORIZONTAL_DASHBOARD = Layout(
     areas=(
-        ("metrics", "metrics"),
-        ("growth", "growth"),
-        ("calendar", "ranking"),
-        ("recent", "recent"),
+        ("metrics", "metrics", "metrics", "metrics", "metrics", "metrics"),
+        ("growth", "growth", "growth", "growth", "growth", "growth"),
+        ("calendar", "calendar", "calendar", "day", "day", "day"),
+        ("ranking", "ranking", "artist-ranking", "artist-ranking", "album-ranking", "album-ranking"),
+        ("recent", "recent", "recent", "recent", "recent", "recent"),
     ),
-    columns=(1, 1),
-    rows=(1, 1, 1, 1),
+    columns=(1, 1, 1, 1, 1, 1),
+    rows=(1, 1, 1, 1, 1),
     min_height=0,
 )
 VERTICAL_DASHBOARD = Layout(
-    areas=(("metrics",), ("growth",), ("calendar",), ("ranking",), ("recent",)),
+    areas=(
+        ("metrics",), ("growth",), ("calendar",), ("day",),
+        ("ranking",), ("artist-ranking",), ("album-ranking",), ("recent",),
+    ),
     columns=(1,),
-    rows=(1, 1, 1, 1, 1),
+    rows=(1, 1, 1, 1, 1, 1, 1, 1),
     min_height=0,
 )
 
@@ -52,6 +56,12 @@ def load_snapshot(token: str | None) -> SpotySnapshot:
 def _track_name(track_id: str, tracks: dict[str, dict]) -> str:
     track = tracks.get(track_id)
     return track.get("name") or track_id if track else track_id
+
+
+def _artist_names(artist_ids: list[str] | None, artists: dict[str, str | None]) -> str:
+    return ", ".join(
+        artists.get(artist_id) or artist_id for artist_id in artist_ids or []
+    )
 
 
 def listening_growth(snapshot: SpotySnapshot, start: date, end: date) -> pd.DataFrame:
@@ -297,10 +307,118 @@ def render_listening_calendar(snapshot: SpotySnapshot) -> None:
     st.altair_chart((cells + labels).properties(height=280), width="stretch")
 
 
+def render_listening_day(snapshot: SpotySnapshot) -> None:
+    st.subheader("Detalle de un día")
+    if not snapshot.listening_events:
+        st.info("Todavía no hay escuchas registradas para mostrar el detalle diario.")
+        return
+
+    timed_events = [
+        (event, datetime.fromtimestamp(event["played_at"], timezone.utc))
+        for event in snapshot.listening_events
+    ]
+    first = min(timestamp.date() for _, timestamp in timed_events)
+    last = max(timestamp.date() for _, timestamp in timed_events)
+    selected_day = st.date_input(
+        "Día (UTC)", value=last, min_value=first, max_value=last,
+        format="DD/MM/YYYY", key="listening_day",
+    )
+    if not isinstance(selected_day, date):
+        st.info("Selecciona un día para consultar sus escuchas.")
+        return
+
+    day_events = [
+        (event, timestamp) for event, timestamp in timed_events
+        if timestamp.date() == selected_day
+    ]
+    tracks = {track["id"]: track for track in snapshot.tracks}
+    artists = {artist["id"]: artist.get("name") for artist in snapshot.artists}
+    track_plays = Counter(event["track_id"] for event, _ in day_events)
+    known_tracks = [tracks[track_id] for track_id in track_plays if track_id in tracks]
+    artist_ids = {
+        artist_id for track in known_tracks for artist_id in track.get("artists_ids") or []
+    }
+    album_ids = {track["album_id"] for track in known_tracks if track.get("album_id")}
+    columns = st.columns(4)
+    columns[0].metric("Escuchas del día", f"{len(day_events):,}")
+    columns[1].metric("Canciones distintas", f"{len(track_plays):,}")
+    columns[2].metric("Artistas distintos", f"{len(artist_ids):,}")
+    columns[3].metric("Álbumes distintos", f"{len(album_ids):,}")
+    st.caption(
+        "Las barras muestran escuchas registradas por hora (UTC), no minutos. "
+        "Los artistas y álbumes se cuentan solo cuando hay metadatos disponibles."
+    )
+
+    if track_plays:
+        top_id, top_count = track_plays.most_common(1)[0]
+        top_artist = _artist_names(tracks.get(top_id, {}).get("artists_ids"), artists)
+        top_label = _track_name(top_id, tracks)
+        if top_artist:
+            top_label += f" · {top_artist}"
+        title = (
+            "Una de las canciones más escuchadas"
+            if sum(count == top_count for count in track_plays.values()) > 1
+            else "Canción más escuchada"
+        )
+        unit = "reproducción" if top_count == 1 else "reproducciones"
+        st.caption(f"{title}: {top_label} ({top_count} {unit}).")
+    else:
+        st.info(
+            "No hay escuchas registradas en este día. Puede haber huecos en la captura."
+        )
+
+    hourly = Counter(timestamp.hour for _, timestamp in day_events)
+    data = pd.DataFrame([
+        {"Hora": f"{hour:02d}:00", "Escuchas": hourly[hour]}
+        for hour in range(24)
+    ])
+    chart = alt.Chart(data).mark_bar(color="#1DB954").encode(
+        x=alt.X(
+            "Hora:N", title="Hora (UTC)", sort=list(data["Hora"]),
+            axis=alt.Axis(labelAngle=0, labelOverlap=True),
+        ),
+        y=alt.Y(
+            "Escuchas:Q", title="Escuchas registradas",
+            scale=alt.Scale(domain=[0, max(1, max(hourly.values(), default=0))], nice=False),
+            axis=alt.Axis(tickMinStep=1, format="d"),
+        ),
+        tooltip=[
+            alt.Tooltip("Hora:N", title="Hora (UTC)"),
+            alt.Tooltip("Escuchas:Q", title="Escuchas", format="d"),
+        ],
+    )
+    st.altair_chart(chart.properties(height=260), width="stretch")
+
+    if day_events:
+        rows = []
+        for event, timestamp in sorted(day_events, key=lambda item: item[1], reverse=True):
+            track_id = event["track_id"]
+            rows.append({
+                "Hora (UTC)": timestamp.strftime("%H:%M:%S"),
+                "Canción": _track_name(track_id, tracks),
+                "Artistas": _artist_names(
+                    tracks.get(track_id, {}).get("artists_ids"), artists,
+                ) or "Sin datos",
+            })
+        with st.expander("Ver escuchas de este día"):
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=300)
+
+
 def render_dashboard(snapshot: SpotySnapshot) -> None:
     tracks = {row["id"]: row for row in snapshot.tracks}
-    artists = {row["id"]: row.get("name") for row in snapshot.artists}
+    artist_catalog = {row["id"]: row for row in snapshot.artists}
+    artists = {identifier: row.get("name") for identifier, row in artist_catalog.items()}
+    albums = {row["id"]: row for row in snapshot.albums}
     plays = Counter(row["track_id"] for row in snapshot.listening_events)
+    artist_plays = Counter()
+    album_plays = Counter()
+    for track_id, count in plays.items():
+        track = tracks.get(track_id, {})
+        for artist_id in dict.fromkeys(track.get("artists_ids") or []):
+            artist_plays[artist_id] += count
+        album_id = track.get("album_id")
+        if album_id:
+            album_plays[album_id] += count
     latest = max(snapshot.listening_events, key=lambda row: row["played_at"], default=None)
     latest_text = (
         datetime.fromtimestamp(latest["played_at"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -325,56 +443,91 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
     def render_calendar() -> None:
         render_listening_calendar(snapshot)
 
-    top_tracks = plays.most_common(10)
-
-    def render_ranking() -> None:
-        if not top_tracks:
+    def render_ranking(
+        title: str, counts: Counter, catalog: dict[str, dict], *,
+        name_title: str, description: str, color: str,
+        artist_field: str | None = None,
+    ) -> None:
+        st.subheader(title)
+        top = counts.most_common(10)
+        if not top:
+            st.info(
+                "No hay escuchas registradas para este ranking."
+                if not plays else "No hay escuchas con metadatos para este ranking."
+            )
             return
         ranking = []
-        for position, (track_id, count) in enumerate(top_tracks, start=1):
-            name = _track_name(track_id, tracks)
-            artist_names = ", ".join(
-                artists.get(artist_id) or artist_id
-                for artist_id in tracks.get(track_id, {}).get("artists_ids") or []
-            )
+        for position, (identifier, count) in enumerate(top, start=1):
+            item = catalog.get(identifier, {})
+            name = item.get("name") or identifier
+            artist_names = _artist_names(item.get(artist_field), artists) if artist_field else ""
             label = f"{position}. {name}"
             if artist_names:
                 label += f" · {artist_names}"
             ranking.append({
                 "Etiqueta": label,
-                "Cancion": name,
-                "Artista": artist_names,
+                "Nombre": name,
+                "Artistas": artist_names,
                 "Escuchas": count,
             })
         first = min(row["played_at"] for row in snapshot.listening_events)
         start_date = datetime.fromtimestamp(first, timezone.utc).strftime("%d/%m/%Y")
         end_date = datetime.fromtimestamp(latest["played_at"], timezone.utc).strftime("%d/%m/%Y")
-        st.subheader("Top 10 canciones por escuchas registradas")
         st.caption(
             f"Todo el historial guardado: {start_date} – {end_date} (UTC). "
-            "Cada barra indica el numero de reproducciones registradas de una cancion; "
-            "no son minutos escuchados ni solo las escuchas recientes."
+            f"{description}"
         )
+        tooltip = [alt.Tooltip("Nombre:N", title=name_title)]
+        if artist_field:
+            tooltip.append(alt.Tooltip("Artistas:N", title="Artistas"))
+        tooltip.append(alt.Tooltip("Escuchas:Q", title="Reproducciones", format="d"))
         chart = alt.Chart(pd.DataFrame(ranking)).encode(
             x=alt.X(
                 "Escuchas:Q", title="Reproducciones registradas",
-                scale=alt.Scale(domain=[0, top_tracks[0][1] + 1]),
+                scale=alt.Scale(domain=[0, top[0][1] * 1.4]),
                 axis=alt.Axis(tickMinStep=1, format="d"),
             ),
             y=alt.Y(
                 "Etiqueta:N", title=None,
                 sort=[row["Etiqueta"] for row in ranking],
-                axis=alt.Axis(labelLimit=450),
+                axis=alt.Axis(labelLimit=120),
             ),
-            tooltip=[
-                alt.Tooltip("Cancion:N", title="Cancion"),
-                alt.Tooltip("Artista:N", title="Artista"),
-                alt.Tooltip("Escuchas:Q", title="Reproducciones", format="d"),
-            ],
+            tooltip=tooltip,
         )
-        bars = chart.mark_bar(color="#1DB954", cornerRadiusEnd=4)
-        counts = chart.mark_text(align="left", dx=6).encode(text=alt.Text("Escuchas:Q", format="d"))
-        st.altair_chart((bars + counts).properties(height=36 * len(ranking)), width="stretch")
+        bars = chart.mark_bar(color=color, cornerRadiusEnd=4)
+        # Draw the outline behind the text so counts remain legible in both themes.
+        outline = chart.mark_text(
+            align="left", dx=6, fontSize=12, color="#0f172a",
+            stroke="#0f172a", strokeWidth=2, aria=False,
+        ).encode(text=alt.Text("Escuchas:Q", format="d"))
+        labels = chart.mark_text(
+            align="left", dx=6, fontSize=12, color="#ffffff",
+        ).encode(text=alt.Text("Escuchas:Q", format="d"))
+        st.altair_chart((bars + outline + labels).properties(height=36 * len(ranking)), width="stretch")
+
+    def render_top_tracks() -> None:
+        render_ranking(
+            "Top 10 canciones por escuchas registradas", plays, tracks,
+            name_title="Canción", artist_field="artists_ids", color="#1DB954",
+            description="Son reproducciones, no minutos ni solo escuchas recientes.",
+        )
+
+    def render_top_artists() -> None:
+        render_ranking(
+            "Top 10 artistas por escuchas registradas", artist_plays, artist_catalog,
+            name_title="Artista", color="#2563eb",
+            description=(
+                "Cada escucha cuenta para todos sus artistas. "
+                "Se excluyen escuchas sin artista asociado."
+            ),
+        )
+
+    def render_top_albums() -> None:
+        render_ranking(
+            "Top 10 álbumes por escuchas registradas", album_plays, albums,
+            name_title="Álbum", artist_field="artists", color="#e76f00",
+            description="Se excluyen escuchas sin álbum asociado.",
+        )
 
     def render_recent() -> None:
         recent = sorted(
@@ -387,15 +540,12 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
         rows = []
         for event in recent:
             track = tracks.get(event["track_id"], {})
-            artist_ids = track.get("artists_ids") or []
             rows.append({
                 "Fecha (UTC)": datetime.fromtimestamp(
                     event["played_at"], timezone.utc,
                 ).strftime("%Y-%m-%d %H:%M"),
                 "Cancion": track.get("name") or event["track_id"],
-                "Artista": ", ".join(
-                    artists.get(artist_id) or artist_id for artist_id in artist_ids
-                ),
+                "Artista": _artist_names(track.get("artists_ids"), artists),
             })
         st.subheader("Escuchas recientes")
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
@@ -408,7 +558,10 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
             "metrics": render_metrics,
             "growth": render_growth,
             "calendar": render_calendar,
-            "ranking": render_ranking,
+            "day": lambda: render_listening_day(snapshot),
+            "ranking": render_top_tracks,
+            "artist-ranking": render_top_artists,
+            "album-ranking": render_top_albums,
             "recent": render_recent,
         },
         header=render_header,

@@ -1,5 +1,5 @@
 {
-  "status": "complete",
+  "status": "partial_archive_after_verified_migration",
   "started_at": "2026-11-11T08:36:43.694065+00:00",
   "finished_at": "2026-11-11T08:38:03.043487+00:00",
   "format": "PostgreSQL CSV, UTF-8, header; NULL is unquoted empty field",
@@ -60,12 +60,6 @@
     },
     {
       "schema": "public",
-      "table": "listening_events",
-      "file": "schema-public/table-listening_events.csv",
-      "bytes": 803763
-    },
-    {
-      "schema": "public",
       "table": "musicbrainz_recording_metadata",
       "file": "schema-public/table-musicbrainz_recording_metadata.csv",
       "bytes": 98500291
@@ -112,5 +106,22 @@
       "file": "schema-public/table-tracks.csv",
       "bytes": 870957
     }
-  ]
+  ],
+  "original_status": "complete",
+  "migrated_tables": [
+    {
+      "schema": "public",
+      "table": "listening_events",
+      "file": "schema-public/table-listening_events.csv",
+      "bytes": 803763,
+      "sha256": "62265adaf63b9efd9d2ad5aa9849f5eeb8fb6984733173b7cf38ac4965ee1bcd",
+      "destination": {
+        "repository": "luiscaballeroramos/spoty-data",
+        "commit": "a1782ed7f9943fbc79a1e1079d40868bdd5b495a",
+        "file": "listening_events.csv",
+        "rows": 14407
+      }
+    }
+  ],
+  "unavailable_before_cleanup": []
 }

@@ -1,0 +1,613 @@
+{
+  "status": "completed",
+  "audited_at": "2026-11-30T10:46:45.876255+00:00",
+  "source_root": "old",
+  "destination": {
+    "repository": "luiscaballeroramos/spoty-data",
+    "commit": "a1782ed7f9943fbc79a1e1079d40868bdd5b495a",
+    "file": "listening_events.csv",
+    "rows": 14407
+  },
+  "audit_summary": {
+    "files": 159,
+    "unique_content_files": 153,
+    "source_unique_events": 12995,
+    "destination_events": 14407,
+    "missing_unique_events": 0,
+    "source_conflicting_keys": 0,
+    "missing_conflicting_keys": 0,
+    "eligible_files": 18,
+    "eligible_bytes": 3670002,
+    "kinds": {
+      "csv": 9,
+      "encrypted": 131,
+      "sqlite": 18,
+      "text": 1
+    }
+  },
+  "comparison": "Every non-null source event field is preserved after documented timestamp normalization; no additional tables or raw payloads may be discarded.",
+  "utc_correction_evidence": {
+    "document": "old/TODO.md",
+    "section_date": "2026-10-15",
+    "matching_sqlite_events": 6978,
+    "correction_seconds": 7200,
+    "applies_to": [
+      "pre-fix SQLite snapshots",
+      "pre-fix text export"
+    ]
+  },
+  "retained_event_sources": {
+    "csv": 6,
+    "encrypted": 131,
+    "sqlite": 4
+  },
+  "retained_catalog_comparisons": [
+    {
+      "path": "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-albums.csv",
+      "tables": {
+        "albums": {
+          "rows": 5186,
+          "missing_ids": 759,
+          "conflicting_rows": 34,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-artists.csv",
+      "tables": {
+        "artists": {
+          "rows": 4922,
+          "missing_ids": 512,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-tracks.csv",
+      "tables": {
+        "tracks": {
+          "rows": 7297,
+          "missing_ids": 1526,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-albums.csv",
+      "tables": {
+        "albums": {
+          "rows": 5186,
+          "missing_ids": 759,
+          "conflicting_rows": 34,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-artists.csv",
+      "tables": {
+        "artists": {
+          "rows": 4922,
+          "missing_ids": 512,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-tracks.csv",
+      "tables": {
+        "tracks": {
+          "rows": 7297,
+          "missing_ids": 1526,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\2e88cb509df9f0375877e18deccdea85885a7c74__spotify.db",
+      "tables": {
+        "tracks": {
+          "rows": 2713,
+          "missing_ids": 0,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        },
+        "artists": {
+          "rows": 2302,
+          "missing_ids": 0,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        },
+        "albums": {
+          "rows": 2203,
+          "missing_ids": 0,
+          "conflicting_rows": 7,
+          "unrepresented_nonempty_fields": {}
+        }
+      },
+      "additional_tables": []
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\66d9972da20c40fdf727a63b7ce10e5942c17c8b__spotify.db",
+      "tables": {
+        "tracks": {
+          "rows": 5295,
+          "missing_ids": 1525,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        },
+        "artists": {
+          "rows": 3700,
+          "missing_ids": 512,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        },
+        "albums": {
+          "rows": 3861,
+          "missing_ids": 759,
+          "conflicting_rows": 28,
+          "unrepresented_nonempty_fields": {}
+        }
+      },
+      "additional_tables": [
+        {
+          "name": "liked_tracks",
+          "rows": 2076
+        }
+      ]
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\6fa47acb585225196610f9eb9de5e33d68ff26be__spotify.db",
+      "tables": {
+        "tracks": {
+          "rows": 2663,
+          "missing_ids": 0,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        },
+        "artists": {
+          "rows": 2238,
+          "missing_ids": 0,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        },
+        "albums": {
+          "rows": 2156,
+          "missing_ids": 0,
+          "conflicting_rows": 4,
+          "unrepresented_nonempty_fields": {}
+        }
+      },
+      "additional_tables": []
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\bbcc2232d36ccc77598c0722a0002f32fd6635c6__spotify.db",
+      "tables": {
+        "tracks": {
+          "rows": 4445,
+          "missing_ids": 1525,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        },
+        "artists": {
+          "rows": 3064,
+          "missing_ids": 511,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        },
+        "albums": {
+          "rows": 3160,
+          "missing_ids": 759,
+          "conflicting_rows": 25,
+          "unrepresented_nonempty_fields": {}
+        }
+      },
+      "additional_tables": [
+        {
+          "name": "liked_tracks",
+          "rows": 2076
+        }
+      ]
+    },
+    {
+      "path": "listening_event_sources_20261111\\neon_current_20261111T083643Z\\schema-public\\table-albums.csv",
+      "tables": {
+        "albums": {
+          "rows": 5186,
+          "missing_ids": 759,
+          "conflicting_rows": 34,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\neon_current_20261111T083643Z\\schema-public\\table-artists.csv",
+      "tables": {
+        "artists": {
+          "rows": 4922,
+          "missing_ids": 512,
+          "conflicting_rows": 0,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    },
+    {
+      "path": "listening_event_sources_20261111\\neon_current_20261111T083643Z\\schema-public\\table-tracks.csv",
+      "tables": {
+        "tracks": {
+          "rows": 7297,
+          "missing_ids": 1526,
+          "conflicting_rows": 1,
+          "unrepresented_nonempty_fields": {}
+        }
+      }
+    }
+  ],
+  "retained_raw_track_fields": [
+    "external_ids",
+    "external_urls",
+    "href",
+    "is_local",
+    "is_playable",
+    "type",
+    "uri"
+  ],
+  "verified_candidates": [
+    {
+      "path": "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-listening_events.csv",
+      "kind": "csv",
+      "bytes": 803763,
+      "sha256": "62265adaf63b9efd9d2ad5aa9849f5eeb8fb6984733173b7cf38ac4965ee1bcd",
+      "rows": 11071,
+      "unique_events": 11071,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 0,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-10-21T08:18:58+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-listening_events.csv",
+      "kind": "csv",
+      "bytes": 803763,
+      "sha256": "62265adaf63b9efd9d2ad5aa9849f5eeb8fb6984733173b7cf38ac4965ee1bcd",
+      "rows": 11071,
+      "unique_events": 11071,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 0,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-10-21T08:18:58+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\059628bf2b8c5809e62b31d6d17b2823938b2a3b__spotify.db",
+      "kind": "sqlite",
+      "bytes": 20480,
+      "sha256": "0276122d5e2dab90e8b3cc4b60d12e7b3db27024515bd75594c4c495e85ae79a",
+      "rows": 87,
+      "unique_events": 87,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-27T12:49:18+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\14ebd0da7f084902414c6e808af44da3a7284e60__spotify.db",
+      "kind": "sqlite",
+      "bytes": 53248,
+      "sha256": "31368c3fed131767bfc995c6335bbe9b02aacf6701ea59e1f1eba307a43ad05a",
+      "rows": 350,
+      "unique_events": 350,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-30T07:18:57+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\2472e0a0aadcda26b41f551ce11e5d9c23cca3a0__spotify.db",
+      "kind": "sqlite",
+      "bytes": 77824,
+      "sha256": "3770fcb9789ad69005c304bf449b21a72f805872b43b147227f514ce7604bcf5",
+      "rows": 549,
+      "unique_events": 549,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-05-03T09:15:46+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\2703f21f195b6d92abc24e2073104727715c7f3e__spotify.db",
+      "kind": "sqlite",
+      "bytes": 245760,
+      "sha256": "9eb12e66f72cb16c6ca8d5692ea44032a01f396a5044ddb64751e923956dbbb2",
+      "rows": 2069,
+      "unique_events": 2069,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-05-24T12:17:46+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\42cc5c781d31c21f7172a753b0a913bc19f45bfa__spotify_compiled_failure.db",
+      "kind": "sqlite",
+      "bytes": 73728,
+      "sha256": "2f9f418518588b5061c0a1d7ecdfde42244703446e5efb178e37955e46bd1d92",
+      "rows": 658,
+      "unique_events": 658,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-13T14:56:04+00:00",
+        "2026-04-27T15:56:15+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\5a7495e634b0034a2c084232ac87ab482b84b31f__spotify.db",
+      "kind": "sqlite",
+      "bytes": 32768,
+      "sha256": "d454f06b0235126763ad2a0b5f08d8324dcd06c08941611696b2bcef2a895ae0",
+      "rows": 158,
+      "unique_events": 158,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-28T08:03:03+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\6e10aeb7fd2445560b776efad570f951cfcfe1b2__spotify.db",
+      "kind": "sqlite",
+      "bytes": 32768,
+      "sha256": "7b6596d237d525fd7e67576d6cce77be50d3fd436cd9a61046a6431d0ca63b45",
+      "rows": 124,
+      "unique_events": 124,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-27T15:56:15+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\74729e40972537c352de2ceaceb97ee06396540c__spotify.db",
+      "kind": "sqlite",
+      "bytes": 155648,
+      "sha256": "2c204a4415838fe45281690933dd2b357e7c027aeb3d49e1edcb749f550672bc",
+      "rows": 788,
+      "unique_events": 788,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-05-06T15:47:55+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\7a61ec0a676ccc2dd62fa79285e5333f5ca957b1__spotify.db",
+      "kind": "sqlite",
+      "bytes": 53248,
+      "sha256": "d9d6b544734f8380f7ea9a8b49e1511ffb5616231c34c28c664999e93ffef27f",
+      "rows": 347,
+      "unique_events": 347,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-29T16:05:19+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\8541481180df6f06e4496af408d1ba3186b28b94__spotify.db",
+      "kind": "sqlite",
+      "bytes": 36864,
+      "sha256": "480e18a482c281c98995c73f5fb338f2d2caa842727e8de1cf43e2f233955cc0",
+      "rows": 199,
+      "unique_events": 199,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-28T12:11:38+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\8aabf33ef58b6e17fb1e471e7d0aee53fb1a036b__spotify.db",
+      "kind": "sqlite",
+      "bytes": 40960,
+      "sha256": "da9aca0b26795f4ecb83a29d1a7a697ff9c3b91a729636fcc5373253d388e4e5",
+      "rows": 230,
+      "unique_events": 230,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-28T15:06:01+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\9b5ee569c4e562354924bedbdf4ec37ec45cd2ad__spotify.db",
+      "kind": "sqlite",
+      "bytes": 155648,
+      "sha256": "b8fd33e1c13eda40fe5e97bb599b58b3e3eac79f39d5561d5619327659ac3663",
+      "rows": 1010,
+      "unique_events": 1010,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-05-08T15:54:09+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\9e27aa0eb7fd64b50f0dcfa6e43c1cc1c1f00abe__spotify.db",
+      "kind": "sqlite",
+      "bytes": 212992,
+      "sha256": "148fd6719be027d70216c8c13c856725336324ff23098e3299cc94a0e4008df4",
+      "rows": 1848,
+      "unique_events": 1848,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-05-21T15:03:20+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\sqlite\\ab9940df749b8935fa6f992c352c41e1fbcaa84e__spotify.db",
+      "kind": "sqlite",
+      "bytes": 65536,
+      "sha256": "15a5dce175d882e674f84dd19bde335a658c7a7fa66c4133fa2673a1eeb4bdf4",
+      "rows": 441,
+      "unique_events": 441,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-04-30T15:56:25+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\git_history\\text\\174275dd8d2db352c904543d2b6c166a76f8e99b__spotify_listening_events.txt",
+      "kind": "text",
+      "bytes": 1241,
+      "sha256": "2bdaeb36ece7d3dced0b2633482755ed9e6eb9a2c5a0986aa0c06626e3fd400f",
+      "rows": 10,
+      "unique_events": 10,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 7200,
+      "range_utc": [
+        "2026-08-21T18:54:48+00:00",
+        "2026-08-21T19:16:04+00:00"
+      ],
+      "eligible_for_deletion": true
+    },
+    {
+      "path": "listening_event_sources_20261111\\neon_current_20261111T083643Z\\schema-public\\table-listening_events.csv",
+      "kind": "csv",
+      "bytes": 803763,
+      "sha256": "62265adaf63b9efd9d2ad5aa9849f5eeb8fb6984733173b7cf38ac4965ee1bcd",
+      "rows": 11071,
+      "unique_events": 11071,
+      "missing_events": 0,
+      "conflicting_events": 0,
+      "extra_information": [],
+      "unmapped_raw_track_fields": [],
+      "timestamp_correction_seconds": 0,
+      "range_utc": [
+        "2026-04-26T14:29:01+00:00",
+        "2026-10-21T08:18:58+00:00"
+      ],
+      "eligible_for_deletion": true
+    }
+  ],
+  "deleted_files": [
+    "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-listening_events.csv",
+    "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\schema-public\\table-listening_events.csv",
+    "listening_event_sources_20261111\\git_history\\sqlite\\059628bf2b8c5809e62b31d6d17b2823938b2a3b__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\14ebd0da7f084902414c6e808af44da3a7284e60__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\2472e0a0aadcda26b41f551ce11e5d9c23cca3a0__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\2703f21f195b6d92abc24e2073104727715c7f3e__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\42cc5c781d31c21f7172a753b0a913bc19f45bfa__spotify_compiled_failure.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\5a7495e634b0034a2c084232ac87ab482b84b31f__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\6e10aeb7fd2445560b776efad570f951cfcfe1b2__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\74729e40972537c352de2ceaceb97ee06396540c__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\7a61ec0a676ccc2dd62fa79285e5333f5ca957b1__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\8541481180df6f06e4496af408d1ba3186b28b94__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\8aabf33ef58b6e17fb1e471e7d0aee53fb1a036b__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\9b5ee569c4e562354924bedbdf4ec37ec45cd2ad__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\9e27aa0eb7fd64b50f0dcfa6e43c1cc1c1f00abe__spotify.db",
+    "listening_event_sources_20261111\\git_history\\sqlite\\ab9940df749b8935fa6f992c352c41e1fbcaa84e__spotify.db",
+    "listening_event_sources_20261111\\git_history\\text\\174275dd8d2db352c904543d2b6c166a76f8e99b__spotify_listening_events.txt",
+    "listening_event_sources_20261111\\neon_current_20261111T083643Z\\schema-public\\table-listening_events.csv"
+  ],
+  "metadata_updates": [
+    "database_backups\\neon\\csv_20261102T090453Z_e62ff219\\manifest.json",
+    "listening_event_sources_20261111\\current_sources\\database_backups\\neon\\csv_20261102T090453Z_e62ff219\\manifest.json",
+    "listening_event_sources_20261111\\neon_current_20261111T083643Z\\manifest.json",
+    "listening_event_sources_20261111\\sources_inventory.csv"
+  ],
+  "deleted_bytes": 3670002
+}

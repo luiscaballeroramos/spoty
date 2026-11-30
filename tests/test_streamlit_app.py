@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 from spoty_data_reader import SpotySnapshot
 from streamlit_app import (
     growth_period_bounds, listening_growth, render_dashboard,
-    render_listening_calendar, render_listening_growth,
+    render_listening_calendar, render_listening_day, render_listening_growth,
 )
 
 
@@ -23,20 +23,27 @@ class DashboardChartTest(unittest.TestCase):
         self.assertEqual(options["height"], "fluid")
         self.assertEqual(
             set(options["regions"]),
-            {"metrics", "growth", "calendar", "ranking", "recent"},
+            {
+                "metrics", "growth", "calendar", "day", "ranking",
+                "artist-ranking", "album-ranking", "recent",
+            },
         )
         self.assertEqual(
             options["horizontal"].areas,
             (
-                ("metrics", "metrics"),
-                ("growth", "growth"),
-                ("calendar", "ranking"),
-                ("recent", "recent"),
+                ("metrics", "metrics", "metrics", "metrics", "metrics", "metrics"),
+                ("growth", "growth", "growth", "growth", "growth", "growth"),
+                ("calendar", "calendar", "calendar", "day", "day", "day"),
+                ("ranking", "ranking", "artist-ranking", "artist-ranking", "album-ranking", "album-ranking"),
+                ("recent", "recent", "recent", "recent", "recent", "recent"),
             ),
         )
         self.assertEqual(
             options["vertical"].areas,
-            (("metrics",), ("growth",), ("calendar",), ("ranking",), ("recent",)),
+            (
+                ("metrics",), ("growth",), ("calendar",), ("day",),
+                ("ranking",), ("artist-ranking",), ("album-ranking",), ("recent",),
+            ),
         )
 
     def test_summary_shows_tracks_albums_and_artists_without_duplicate_song_counts(self):
@@ -57,7 +64,7 @@ render_dashboard(SpotySnapshot(
 """).run()
         self.assertFalse(app.exception)
         self.assertEqual(
-            [(metric.label, metric.value) for metric in app.metric],
+            [(metric.label, metric.value) for metric in list(app.metric)[:4]],
             [
                 ("Escuchas", "2"),
                 ("Canciones en catálogo", "3"),
@@ -84,8 +91,14 @@ render_dashboard(SpotySnapshot(
         with patch("streamlit_app.st") as streamlit:
             streamlit.session_state = {}
             streamlit.selectbox.return_value = "Todo"
+            streamlit.date_input.return_value = datetime.fromtimestamp(
+                events[0]["played_at"], timezone.utc,
+            ).date()
             render_dashboard(snapshot)
-        chart = streamlit.altair_chart.call_args.args[0]
+        chart = next(
+            call.args[0] for call in streamlit.altair_chart.call_args_list
+            if "Etiqueta" in call.args[0].data.columns
+        )
         rows = chart.data.to_dict("records")
         self.assertEqual([row["Escuchas"] for row in rows], [2, 1, 1])
         self.assertEqual(
@@ -95,9 +108,93 @@ render_dashboard(SpotySnapshot(
         spec = chart.to_dict()
         self.assertEqual(spec["layer"][0]["mark"]["type"], "bar")
         self.assertEqual(spec["layer"][1]["mark"]["type"], "text")
+        self.assertFalse(spec["layer"][1]["mark"]["aria"])
+        self.assertEqual(spec["layer"][2]["mark"]["type"], "text")
         self.assertEqual(spec["layer"][0]["encoding"]["x"]["axis"]["tickMinStep"], 1)
         self.assertTrue(
             any("Todo el historial guardado" in call.args[0] for call in streamlit.caption.call_args_list)
+        )
+
+    def render_ranking_charts(self, snapshot):
+        with patch("streamlit_app.st") as streamlit:
+            streamlit.session_state = {}
+            streamlit.selectbox.return_value = "Todo"
+            streamlit.date_input.return_value = date(2024, 1, 1)
+            render_dashboard(snapshot)
+        charts = [
+            call.args[0] for call in streamlit.altair_chart.call_args_list
+            if "Etiqueta" in call.args[0].data.columns
+        ]
+        return streamlit, charts
+
+    def test_artist_and_album_rankings_count_plays_by_id_and_handle_missing_metadata(self):
+        track_ids = [
+            "first", "first", "first", "second", "second",
+            "third", "missing", "missing", "missing", "missing",
+        ]
+        snapshot = SpotySnapshot(
+            "commit",
+            tuple(
+                {"track_id": track_id, "played_at": 1704067200 + index * 86400}
+                for index, track_id in enumerate(track_ids)
+            ),
+            (
+                {"id": "first", "name": "Compartida", "artists_ids": ["a", "a", "b"], "album_id": "album1"},
+                {"id": "second", "name": "Compartida", "artists_ids": ["b"], "album_id": "album1"},
+                {"id": "third", "name": "Tercera", "artists_ids": ["missing-artist"], "album_id": "album2"},
+            ),
+            ({"id": "a", "name": "Mismo"}, {"id": "b", "name": "Mismo"}),
+            ({"id": "album1", "name": "Álbum A", "artists": ["a", "b"]},),
+        )
+        _, charts = self.render_ranking_charts(snapshot)
+        self.assertEqual(len(charts), 3)
+        songs, artists, albums = [chart.data.to_dict("records") for chart in charts]
+        self.assertEqual([row["Escuchas"] for row in songs], [4, 3, 2, 1])
+        self.assertEqual(
+            [(row["Etiqueta"], row["Escuchas"]) for row in artists],
+            [("1. Mismo", 5), ("2. Mismo", 3), ("3. missing-artist", 1)],
+        )
+        self.assertEqual(
+            [(row["Etiqueta"], row["Escuchas"]) for row in albums],
+            [("1. Álbum A · Mismo, Mismo", 5), ("2. album2", 1)],
+        )
+        artist_tooltips = charts[1].to_dict()["layer"][0]["encoding"]["tooltip"]
+        album_tooltips = charts[2].to_dict()["layer"][0]["encoding"]["tooltip"]
+        self.assertEqual([item["field"] for item in artist_tooltips], ["Nombre", "Escuchas"])
+        self.assertEqual([item["field"] for item in album_tooltips], ["Nombre", "Artistas", "Escuchas"])
+
+    def test_artist_and_album_rankings_are_limited_to_top_ten(self):
+        track_ids = [f"track-{index}" for index in range(12) for _ in range(index + 1)]
+        snapshot = SpotySnapshot(
+            "commit",
+            tuple(
+                {"track_id": track_id, "played_at": 1704067200 + index}
+                for index, track_id in enumerate(track_ids)
+            ),
+            tuple(
+                {"id": f"track-{index}", "artists_ids": [f"artist-{index}"], "album_id": f"album-{index}"}
+                for index in range(12)
+            ),
+            tuple({"id": f"artist-{index}", "name": f"Artista {index}"} for index in range(12)),
+            tuple({"id": f"album-{index}", "name": f"Álbum {index}"} for index in range(12)),
+        )
+        _, charts = self.render_ranking_charts(snapshot)
+        self.assertEqual(len(charts), 3)
+        for chart in charts:
+            self.assertEqual(chart.data["Escuchas"].tolist(), list(range(12, 2, -1)))
+
+    def test_rankings_without_artist_or_album_metadata_show_an_explanation(self):
+        snapshot = SpotySnapshot(
+            "commit", ({"track_id": "missing", "played_at": 1704067200},), (), (), (),
+        )
+        streamlit, charts = self.render_ranking_charts(snapshot)
+        self.assertEqual(len(charts), 1)
+        self.assertEqual(
+            sum(
+                call.args[0] == "No hay escuchas con metadatos para este ranking."
+                for call in streamlit.info.call_args_list
+            ),
+            2,
         )
 
     def test_empty_history_does_not_render_chart(self):
@@ -105,7 +202,7 @@ render_dashboard(SpotySnapshot(
         with patch("streamlit_app.st") as streamlit:
             render_dashboard(snapshot)
         streamlit.altair_chart.assert_not_called()
-        streamlit.info.assert_called_once()
+        self.assertEqual(streamlit.info.call_count, 5)
 
 
 class ListeningGrowthTest(unittest.TestCase):
@@ -237,6 +334,127 @@ class ListeningGrowthTest(unittest.TestCase):
                 self.assertEqual(y["axis"]["gridWidth"]["expr"], "datum.value % 1000 === 0 ? 1 : 0.5")
 
 
+class ListeningDayTest(unittest.TestCase):
+    @staticmethod
+    def snapshot():
+        events = tuple(
+            {"track_id": track, "played_at": int(datetime.fromisoformat(time).timestamp())}
+            for track, time in [
+                ("before", "2024-02-28T23:59:59+00:00"),
+                ("a", "2024-02-29T00:00:00+00:00"),
+                ("a", "2024-02-29T00:30:00+00:00"),
+                ("b", "2024-02-29T13:15:00+00:00"),
+                ("missing", "2024-03-01T00:30:00+01:00"),
+                ("after", "2024-03-01T00:00:00+00:00"),
+                ("after", "2024-03-03T08:00:00+00:00"),
+            ]
+        )
+        return SpotySnapshot("commit", events, (
+            {"id": "a", "name": "Primera", "artists_ids": ["one", "two"], "album_id": "album"},
+            {"id": "b", "name": "Segunda", "artists_ids": ["two", "three"], "album_id": "album"},
+        ), (
+            {"id": "one", "name": "Uno"}, {"id": "two", "name": "Dos"},
+        ), ())
+
+    def create_day_app(self):
+        return AppTest.from_string(f"""
+from spoty_data_reader import SpotySnapshot
+from streamlit_app import render_listening_day
+
+render_listening_day({self.snapshot()!r})
+""").run()
+
+    def test_chart_counts_all_utc_hours_and_excludes_other_days(self):
+        with patch("streamlit_app.st") as streamlit:
+            streamlit.date_input.return_value = date(2024, 2, 29)
+            render_listening_day(self.snapshot())
+        streamlit.date_input.assert_called_once_with(
+            "Día (UTC)", value=date(2024, 3, 3),
+            min_value=date(2024, 2, 28), max_value=date(2024, 3, 3),
+            format="DD/MM/YYYY", key="listening_day",
+        )
+        chart = streamlit.altair_chart.call_args.args[0]
+        rows = chart.data.to_dict("records")
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(rows[0], {"Hora": "00:00", "Escuchas": 2})
+        self.assertEqual(rows[1], {"Hora": "01:00", "Escuchas": 0})
+        self.assertEqual(rows[13], {"Hora": "13:00", "Escuchas": 1})
+        self.assertEqual(rows[23], {"Hora": "23:00", "Escuchas": 1})
+        self.assertEqual(sum(row["Escuchas"] for row in rows), 4)
+        spec = chart.to_dict()
+        self.assertEqual(spec["mark"]["type"], "bar")
+        self.assertEqual(spec["encoding"]["x"]["sort"], [f"{hour:02d}:00" for hour in range(24)])
+        self.assertEqual(
+            [item["field"] for item in spec["encoding"]["tooltip"]], ["Hora", "Escuchas"],
+        )
+
+    def test_empty_day_keeps_all_hours_and_a_visible_scale(self):
+        with patch("streamlit_app.st") as streamlit:
+            streamlit.date_input.return_value = date(2024, 3, 2)
+            render_listening_day(self.snapshot())
+        chart = streamlit.altair_chart.call_args.args[0]
+        self.assertEqual(chart.data["Escuchas"].tolist(), [0] * 24)
+        self.assertEqual(chart.to_dict()["encoding"]["y"]["scale"]["domain"], [0, 1])
+
+    def test_tied_top_song_is_identified_as_one_of_the_leaders(self):
+        snapshot = self.snapshot()
+        extra = {
+            "track_id": "a",
+            "played_at": int(datetime.fromisoformat("2024-03-01T01:00:00+00:00").timestamp()),
+        }
+        snapshot = SpotySnapshot(
+            snapshot.commit, snapshot.listening_events + (extra,),
+            snapshot.tracks, snapshot.artists, snapshot.albums,
+        )
+        with patch("streamlit_app.st") as streamlit:
+            streamlit.date_input.return_value = date(2024, 3, 1)
+            render_listening_day(snapshot)
+        streamlit.caption.assert_any_call(
+            "Una de las canciones más escuchadas: after (1 reproducción).",
+        )
+
+    def test_selecting_a_day_updates_metrics_and_play_details(self):
+        app = self.create_day_app()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.date_input(key="listening_day").value, date(2024, 3, 3))
+
+        app.date_input(key="listening_day").set_value(date(2024, 2, 29)).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(
+            [(metric.label, metric.value) for metric in app.metric],
+            [
+                ("Escuchas del día", "4"),
+                ("Canciones distintas", "3"),
+                ("Artistas distintos", "3"),
+                ("Álbumes distintos", "1"),
+            ],
+        )
+        self.assertIn(
+            "Canción más escuchada: Primera · Uno, Dos (2 reproducciones).",
+            [caption.value for caption in app.caption],
+        )
+        self.assertEqual(app.dataframe[0].value.to_dict("records"), [
+            {"Hora (UTC)": "23:30:00", "Canción": "missing", "Artistas": "Sin datos"},
+            {"Hora (UTC)": "13:15:00", "Canción": "Segunda", "Artistas": "Dos, three"},
+            {"Hora (UTC)": "00:30:00", "Canción": "Primera", "Artistas": "Uno, Dos"},
+            {"Hora (UTC)": "00:00:00", "Canción": "Primera", "Artistas": "Uno, Dos"},
+        ])
+
+        app.date_input(key="listening_day").set_value(date(2024, 3, 2)).run()
+        self.assertFalse(app.exception)
+        self.assertEqual([metric.value for metric in app.metric], ["0", "0", "0", "0"])
+        self.assertIn("No hay escuchas registradas en este día.", app.info[0].value)
+        self.assertEqual(len(app.get("vega_lite_chart")), 1)
+        self.assertFalse(app.dataframe)
+
+    def test_cleared_date_requests_a_selection(self):
+        with patch("streamlit_app.st") as streamlit:
+            streamlit.date_input.return_value = None
+            render_listening_day(self.snapshot())
+        streamlit.info.assert_called_once_with("Selecciona un día para consultar sus escuchas.")
+        streamlit.altair_chart.assert_not_called()
+
+
 class ListeningCalendarTest(unittest.TestCase):
     def render_month(self, timestamps, month):
         events = tuple(
@@ -366,7 +584,7 @@ render_dashboard(SpotySnapshot(
         self.assertFalse(app.exception)
         self.assertEqual(app.selectbox(key="calendar_year").value, 2025)
         self.assertEqual(app.selectbox(key="calendar_month").value, 1)
-        self.assertEqual(len(app.get("vega_lite_chart")), 3)
+        self.assertEqual(len(app.get("vega_lite_chart")), 4)
 
     def test_separate_year_and_month_selectors_respect_history_bounds(self):
         app = self.create_calendar_app()
@@ -383,7 +601,7 @@ render_dashboard(SpotySnapshot(
         self.assertIn("### Febrero 2024", [element.value for element in app.markdown])
         self.assertFalse(app.button(key="calendar_previous").disabled)
         self.assertFalse(app.button(key="calendar_next").disabled)
-        self.assertEqual(len(app.get("vega_lite_chart")), 3)
+        self.assertEqual(len(app.get("vega_lite_chart")), 4)
 
 
 if __name__ == "__main__":
