@@ -112,12 +112,15 @@ one-, six- and twelve-month windows, and seven days including today for the
 last-seven-days window. Each bar spans its full UTC day.
 Days without saved plays are shown as zero, not proof of no actual listening.
 
-The three horizontal top-10 charts count plays across the entire saved history
-and show its UTC date range. Each song play counts once for its album and once
-for every distinct associated artist, so artist totals can exceed total plays.
-Plays without an associated artist or album are omitted from that ranking.
-Missing catalog names are displayed as IDs. Hover over a bar to read the full
-song, artist or album name and its play count.
+The three horizontal top charts share the **Número de elementos en cada
+ranking** selector, with 5, 10, 20, 50 or 100 entries (10 by default). A
+ranking shows fewer entries if fewer are available. The charts count plays
+across the entire saved history and show its UTC date range. Each song play
+counts once for its album and once for every distinct associated artist, so
+artist totals can exceed total plays. Plays without an associated artist or
+album are omitted from that ranking. Missing catalog names are displayed as
+IDs. Hover over a bar to read the full song, artist or album name and its play
+count.
 
 The monthly listening calendar opens on the latest month with saved plays.
 Use the arrows beside the month/year heading or the separate **Año** and

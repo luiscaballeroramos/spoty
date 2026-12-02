@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timezone
 from unittest.mock import patch
 
+import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
 from spoty_data_reader import SpotySnapshot
@@ -24,7 +25,7 @@ class DashboardChartTest(unittest.TestCase):
         self.assertEqual(
             set(options["regions"]),
             {
-                "metrics", "growth", "calendar", "day", "ranking",
+                "metrics", "growth", "calendar", "day", "ranking-controls", "ranking",
                 "artist-ranking", "album-ranking", "recent",
             },
         )
@@ -34,6 +35,7 @@ class DashboardChartTest(unittest.TestCase):
                 ("metrics", "metrics", "metrics", "metrics", "metrics", "metrics"),
                 ("growth", "growth", "growth", "growth", "growth", "growth"),
                 ("calendar", "calendar", "calendar", "day", "day", "day"),
+                ("ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls"),
                 ("ranking", "ranking", "artist-ranking", "artist-ranking", "album-ranking", "album-ranking"),
                 ("recent", "recent", "recent", "recent", "recent", "recent"),
             ),
@@ -42,7 +44,8 @@ class DashboardChartTest(unittest.TestCase):
             options["vertical"].areas,
             (
                 ("metrics",), ("growth",), ("calendar",), ("day",),
-                ("ranking",), ("artist-ranking",), ("album-ranking",), ("recent",),
+                ("ranking-controls",), ("ranking",), ("artist-ranking",),
+                ("album-ranking",), ("recent",),
             ),
         )
 
@@ -90,7 +93,9 @@ render_dashboard(SpotySnapshot(
         )
         with patch("streamlit_app.st") as streamlit:
             streamlit.session_state = {}
-            streamlit.selectbox.return_value = "Todo"
+            streamlit.selectbox.side_effect = lambda *_, **kwargs: (
+                10 if kwargs.get("key") == "ranking_limit" else "Todo"
+            )
             streamlit.date_input.return_value = datetime.fromtimestamp(
                 events[0]["played_at"], timezone.utc,
             ).date()
@@ -115,10 +120,12 @@ render_dashboard(SpotySnapshot(
             any("Todo el historial guardado" in call.args[0] for call in streamlit.caption.call_args_list)
         )
 
-    def render_ranking_charts(self, snapshot):
+    def render_ranking_charts(self, snapshot, limit=10):
         with patch("streamlit_app.st") as streamlit:
             streamlit.session_state = {}
-            streamlit.selectbox.return_value = "Todo"
+            streamlit.selectbox.side_effect = lambda *_, **kwargs: (
+                limit if kwargs.get("key") == "ranking_limit" else "Todo"
+            )
             streamlit.date_input.return_value = date(2024, 1, 1)
             render_dashboard(snapshot)
         charts = [
@@ -163,7 +170,7 @@ render_dashboard(SpotySnapshot(
         self.assertEqual([item["field"] for item in artist_tooltips], ["Nombre", "Escuchas"])
         self.assertEqual([item["field"] for item in album_tooltips], ["Nombre", "Artistas", "Escuchas"])
 
-    def test_artist_and_album_rankings_are_limited_to_top_ten(self):
+    def test_rankings_limit_results_and_show_all_when_fewer_are_available(self):
         track_ids = [f"track-{index}" for index in range(12) for _ in range(index + 1)]
         snapshot = SpotySnapshot(
             "commit",
@@ -178,10 +185,65 @@ render_dashboard(SpotySnapshot(
             tuple({"id": f"artist-{index}", "name": f"Artista {index}"} for index in range(12)),
             tuple({"id": f"album-{index}", "name": f"Álbum {index}"} for index in range(12)),
         )
-        _, charts = self.render_ranking_charts(snapshot)
-        self.assertEqual(len(charts), 3)
-        for chart in charts:
-            self.assertEqual(chart.data["Escuchas"].tolist(), list(range(12, 2, -1)))
+        for limit, expected in ((10, list(range(12, 2, -1))), (20, list(range(12, 0, -1)))):
+            with self.subTest(limit=limit):
+                _, charts = self.render_ranking_charts(snapshot, limit=limit)
+                self.assertEqual(len(charts), 3)
+                for chart in charts:
+                    self.assertEqual(chart.data["Escuchas"].tolist(), expected)
+
+    def test_shared_selector_updates_all_rankings(self):
+        app = AppTest.from_string("""
+from unittest.mock import patch
+from spoty_data_reader import SpotySnapshot
+from streamlit_app import render_dashboard
+
+snapshot = SpotySnapshot(
+    "commit",
+    tuple(
+        {"track_id": f"track-{index}", "played_at": 1704067200 + index * 200 + play}
+        for index in range(105) for play in range(index + 1)
+    ),
+    tuple(
+        {"id": f"track-{index}", "artists_ids": [f"artist-{index}"], "album_id": f"album-{index}"}
+        for index in range(105)
+    ),
+    tuple({"id": f"artist-{index}"} for index in range(105)),
+    tuple({"id": f"album-{index}"} for index in range(105)),
+)
+with patch("streamlit_app.render_listening_growth"), patch(
+    "streamlit_app.render_listening_calendar"
+), patch("streamlit_app.render_listening_day"):
+    render_dashboard(snapshot)
+""").run(timeout=30)
+
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.selectbox), 1)
+        self.assertEqual(app.selectbox(key="ranking_limit").options, ["5", "10", "20", "50", "100"])
+        self.assertEqual(app.selectbox(key="ranking_limit").value, 10)
+
+        for index, limit in enumerate((10, 5, 20, 50, 100, 10)):
+            with self.subTest(limit=limit):
+                if index:
+                    app.selectbox(key="ranking_limit").select(limit).run(timeout=30)
+                self.assertFalse(app.exception)
+                self.assertEqual(
+                    [heading.value for heading in app.subheader if heading.value.startswith("Top ")],
+                    [
+                        f"Top {limit} canciones por escuchas registradas",
+                        f"Top {limit} artistas por escuchas registradas",
+                        f"Top {limit} álbumes por escuchas registradas",
+                    ],
+                )
+                charts = app.get("vega_lite_chart")
+                self.assertEqual(len(charts), 3)
+                for chart in charts:
+                    data = pa.ipc.open_stream(chart.proto.datasets[0].data.data).read_all()
+                    self.assertEqual(data.num_rows, limit)
+                    self.assertEqual(
+                        data.column("Escuchas").to_pylist(),
+                        list(range(105, 105 - limit, -1)),
+                    )
 
     def test_rankings_without_artist_or_album_metadata_show_an_explanation(self):
         snapshot = SpotySnapshot(
@@ -200,6 +262,7 @@ render_dashboard(SpotySnapshot(
     def test_empty_history_does_not_render_chart(self):
         snapshot = SpotySnapshot("abcdef123", (), (), (), ())
         with patch("streamlit_app.st") as streamlit:
+            streamlit.selectbox.return_value = 10
             render_dashboard(snapshot)
         streamlit.altair_chart.assert_not_called()
         self.assertEqual(streamlit.info.call_count, 5)

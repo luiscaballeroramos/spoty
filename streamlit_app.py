@@ -30,20 +30,22 @@ HORIZONTAL_DASHBOARD = Layout(
         ("metrics", "metrics", "metrics", "metrics", "metrics", "metrics"),
         ("growth", "growth", "growth", "growth", "growth", "growth"),
         ("calendar", "calendar", "calendar", "day", "day", "day"),
+        ("ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls", "ranking-controls"),
         ("ranking", "ranking", "artist-ranking", "artist-ranking", "album-ranking", "album-ranking"),
         ("recent", "recent", "recent", "recent", "recent", "recent"),
     ),
     columns=(1, 1, 1, 1, 1, 1),
-    rows=(1, 1, 1, 1, 1),
+    rows=(1, 1, 1, 1, 1, 1),
     min_height=0,
 )
 VERTICAL_DASHBOARD = Layout(
     areas=(
         ("metrics",), ("growth",), ("calendar",), ("day",),
-        ("ranking",), ("artist-ranking",), ("album-ranking",), ("recent",),
+        ("ranking-controls",), ("ranking",), ("artist-ranking",),
+        ("album-ranking",), ("recent",),
     ),
     columns=(1,),
-    rows=(1, 1, 1, 1, 1, 1, 1, 1),
+    rows=(1, 1, 1, 1, 1, 1, 1, 1, 1),
     min_height=0,
 )
 
@@ -405,6 +407,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
 
 
 def render_dashboard(snapshot: SpotySnapshot) -> None:
+    ranking_limit: int
     tracks = {row["id"]: row for row in snapshot.tracks}
     artist_catalog = {row["id"]: row for row in snapshot.artists}
     artists = {identifier: row.get("name") for identifier, row in artist_catalog.items()}
@@ -443,13 +446,23 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
     def render_calendar() -> None:
         render_listening_calendar(snapshot)
 
+    def render_ranking_controls() -> None:
+        nonlocal ranking_limit
+        ranking_limit = st.selectbox(
+            "Número de elementos en cada ranking",
+            (5, 10, 20, 50, 100),
+            index=1,
+            key="ranking_limit",
+            width=240,
+        )
+
     def render_ranking(
         title: str, counts: Counter, catalog: dict[str, dict], *,
         name_title: str, description: str, color: str,
         artist_field: str | None = None,
     ) -> None:
         st.subheader(title)
-        top = counts.most_common(10)
+        top = counts.most_common(ranking_limit)
         if not top:
             st.info(
                 "No hay escuchas registradas para este ranking."
@@ -507,14 +520,14 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
 
     def render_top_tracks() -> None:
         render_ranking(
-            "Top 10 canciones por escuchas registradas", plays, tracks,
+            f"Top {ranking_limit} canciones por escuchas registradas", plays, tracks,
             name_title="Canción", artist_field="artists_ids", color="#1DB954",
             description="Son reproducciones, no minutos ni solo escuchas recientes.",
         )
 
     def render_top_artists() -> None:
         render_ranking(
-            "Top 10 artistas por escuchas registradas", artist_plays, artist_catalog,
+            f"Top {ranking_limit} artistas por escuchas registradas", artist_plays, artist_catalog,
             name_title="Artista", color="#2563eb",
             description=(
                 "Cada escucha cuenta para todos sus artistas. "
@@ -524,7 +537,7 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
 
     def render_top_albums() -> None:
         render_ranking(
-            "Top 10 álbumes por escuchas registradas", album_plays, albums,
+            f"Top {ranking_limit} álbumes por escuchas registradas", album_plays, albums,
             name_title="Álbum", artist_field="artists", color="#e76f00",
             description="Se excluyen escuchas sin álbum asociado.",
         )
@@ -559,6 +572,7 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
             "growth": render_growth,
             "calendar": render_calendar,
             "day": lambda: render_listening_day(snapshot),
+            "ranking-controls": render_ranking_controls,
             "ranking": render_top_tracks,
             "artist-ranking": render_top_artists,
             "album-ranking": render_top_albums,

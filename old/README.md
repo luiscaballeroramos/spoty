@@ -37,14 +37,23 @@ album IDs in these sources are now present in `spoty-data`.
 Eight conflicting fields kept their destination values: one track duration,
 six album image lists and one album artist list. Their historical values remain
 in the backups. Repeated image URLs were deduplicated. No listening events
-changed; at this snapshot 146 listened track IDs (176 plays) still lack catalog
-metadata.
+changed; before the subsequent Spotify recovery, 146 listened track IDs
+(176 plays) still lacked catalog metadata.
 
 The catalog was published in
 [spoty-data commit 3f6f8b9](https://github.com/luiscaballeroramos/spoty-data/commit/3f6f8b9726fbf3a42ea66f8d04d652ac513e6309)
 and completed in
 [commit 48cabe8](https://github.com/luiscaballeroramos/spoty-data/commit/48cabe8f34577de64c97544618d87f7223ed3906).
 Both were checked through the dashboard reader.
+
+### Missing listening-track metadata recovery (2026-11-30)
+
+Spotify lookups by the exact IDs in listening events returned catalog metadata
+for all 146 previously missing tracks. The import added 146 tracks, 86 artists
+and 123 albums, and completed the track lists of 16 existing albums. One
+artist-name conflict kept its existing value. The repository then contained
+14,442 listening events, all with track metadata; no listening events were
+changed.
 
 ### Data that must remain
 
