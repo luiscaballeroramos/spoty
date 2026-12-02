@@ -3,14 +3,24 @@ from __future__ import annotations
 import os
 from calendar import monthrange
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
-
 from streamlit_template import Layout, render_layout
+
+from mobile_dashboard import (
+    RankingEntry,
+    RecentEntry,
+    cover_url,
+    render_mobile_calendar,
+    render_mobile_ranking,
+    render_mobile_recent,
+    render_mobile_styles,
+)
 from spoty_data_reader import (
     DATA_BRANCH,
     DATA_REPOSITORY_NAME,
@@ -21,6 +31,7 @@ from spoty_data_reader import (
 )
 
 RECENT_LISTENING_LIMIT = 50
+SMALL_SCREEN_ORIENTATION = "horizontal"
 MONTH_NAMES = (
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
@@ -48,6 +59,20 @@ VERTICAL_DASHBOARD = Layout(
     rows=(1, 1, 1, 1, 1, 1, 1, 1, 1),
     min_height=0,
 )
+SMALL_HORIZONTAL_DASHBOARD = Layout(
+    areas=(
+        ("metrics", "metrics", "metrics"),
+        ("growth", "growth", "growth"),
+        ("calendar", "calendar", "calendar"),
+        ("day", "day", "day"),
+        ("ranking-controls", "ranking-controls", "ranking-controls"),
+        ("ranking", "artist-ranking", "album-ranking"),
+        ("recent", "recent", "recent"),
+    ),
+    columns=(1, 1, 1),
+    rows=(1, 1, 1, 1, 1, 1, 1),
+    min_height=0,
+)
 
 
 @st.cache_data(ttl=300)
@@ -66,14 +91,25 @@ def _artist_names(artist_ids: list[str] | None, artists: dict[str, str | None]) 
     )
 
 
-def listening_growth(snapshot: SpotySnapshot, start: date, end: date) -> pd.DataFrame:
+def browser_timezone(name: str | None) -> ZoneInfo:
+    if not name:
+        raise ValueError("No se pudo detectar la zona horaria del navegador.")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("La zona horaria del navegador no está disponible.") from None
+
+
+def listening_growth(
+    snapshot: SpotySnapshot, start: date, end: date, zone: tzinfo,
+) -> pd.DataFrame:
     tracks = {track["id"]: track for track in snapshot.tracks}
     daily = Counter()
     first_seen: dict[str, dict[str, date]] = {
         "Canciones": {}, "Artistas": {}, "Álbumes": {},
     }
     for event in snapshot.listening_events:
-        day = datetime.fromtimestamp(event["played_at"], timezone.utc).date()
+        day = datetime.fromtimestamp(event["played_at"], zone).date()
         if day > end:
             continue
         daily[day] += 1
@@ -120,26 +156,93 @@ def growth_period_bounds(period: str, today: date, first: date, last: date) -> t
     return (pd.Timestamp(today) - pd.DateOffset(months=months)).date(), today
 
 
-def render_listening_growth(snapshot: SpotySnapshot) -> None:
+def compact_growth_chart(
+    data: pd.DataFrame, bars: alt.Chart, lines: alt.Chart, lower: int, upper: int,
+) -> alt.LayerChart:
+    last = data.iloc[-1]
+    ordered = sorted(
+        ((kind, int(last[kind])) for kind in ("Canciones", "Artistas", "Álbumes")),
+        key=lambda item: item[1],
+    )
+    span = upper - lower
+    bottom, top = lower + span * 0.04, upper - span * 0.04
+    spacing = span * 0.07
+    positions = []
+    for _, value in ordered:
+        positions.append(max(float(value), bottom, positions[-1] + spacing if positions else bottom))
+    if positions[-1] > top:
+        positions[-1] = top
+        for index in range(len(positions) - 2, -1, -1):
+            positions[index] = min(positions[index], positions[index + 1] - spacing)
+    position_by_kind = dict(zip((kind for kind, _ in ordered), positions))
+
+    color = alt.Color("Tipo:N", legend=None, scale=alt.Scale(
+        domain=["Canciones", "Artistas", "Álbumes"],
+        range=["#1DB954", "#2563eb", "#e76f00"],
+    ))
+    scale = alt.Scale(domain=[lower, upper], nice=False, zero=False, padding=0)
+    annotations = alt.Chart(data).transform_window(
+        fila="row_number()", sort=[alt.SortField("Fecha", order="descending")],
+    ).transform_filter(
+        alt.datum.fila == 1,
+    ).transform_fold(
+        ["Canciones", "Artistas", "Álbumes"], as_=["Tipo", "Acumulado"],
+    ).transform_calculate(
+        Etiqueta="datum.Tipo === 'Canciones' ? 'Canc.' : datum.Tipo === 'Artistas' ? 'Art.' : 'Álb.'",
+        Posicion=(
+            f"datum.Tipo === 'Canciones' ? {position_by_kind['Canciones']} : "
+            f"datum.Tipo === 'Artistas' ? {position_by_kind['Artistas']} : "
+            f"{position_by_kind['Álbumes']}"
+        ),
+    ).encode(
+        x=alt.X("Fecha:T", scale=alt.Scale(type="utc")),
+        color=color,
+    )
+    connectors = annotations.mark_rule().encode(
+        y=alt.Y("Acumulado:Q", scale=scale, axis=None),
+        y2=alt.Y2("Posicion:Q"),
+    )
+    outline = annotations.mark_text(
+        align="right", dx=-4, fontSize=11, color="#0f172a",
+        stroke="#0f172a", strokeWidth=2, aria=False,
+    ).encode(
+        y=alt.Y("Posicion:Q", scale=scale, axis=None),
+        color=alt.value("#0f172a"),
+        text=alt.Text("Etiqueta:N"),
+    )
+    labels = annotations.mark_text(align="right", dx=-4, fontSize=11).encode(
+        y=alt.Y("Posicion:Q", scale=scale, axis=None),
+        text=alt.Text("Etiqueta:N"),
+        tooltip=[
+            alt.Tooltip("Tipo:N", title="Tipo"),
+            alt.Tooltip("Acumulado:Q", title="Total acumulado", format="d"),
+        ],
+    )
+    return (
+        bars + lines.encode(color=color) + connectors + outline + labels
+    ).resolve_scale(y="independent").properties(height=240)
+
+
+def render_listening_growth(snapshot: SpotySnapshot, zone: tzinfo) -> None:
     if not snapshot.listening_events:
         return
     st.subheader("Escuchas diarias y evolución acumulada")
     period = st.selectbox(
-        "Periodo (UTC)",
+        "Periodo",
         ("Todo", "Último año", "Últimos 6 meses", "Último mes", "Últimos 7 días"),
         key="growth_period",
     )
     dates = [
-        datetime.fromtimestamp(event["played_at"], timezone.utc).date()
+        datetime.fromtimestamp(event["played_at"], zone).date()
         for event in snapshot.listening_events
     ]
     start, end = growth_period_bounds(
-        period, datetime.now(timezone.utc).date(), min(dates), max(dates),
+        period, datetime.now(zone).date(), min(dates), max(dates),
     )
     if start > end:
         st.info("No hay escuchas en el periodo seleccionado.")
         return
-    data = listening_growth(snapshot, start, end)
+    data = listening_growth(snapshot, start, end, zone)
     if not data["Escuchas"].any():
         st.info("No hay escuchas registradas en este periodo.")
     historical_max = max(Counter(dates).values())
@@ -148,10 +251,14 @@ def render_listening_growth(snapshot: SpotySnapshot) -> None:
     cumulative_max = int(cumulative.max().max())
     axis_max = cumulative_max if cumulative_max > cumulative_min else cumulative_min + 1
     cumulative_ticks = list(range(((cumulative_min + 249) // 250) * 250, axis_max + 1, 250))
+    # Local calendar dates must not be shifted again by the browser's timezone.
     base = alt.Chart(data).encode(
         x=alt.X(
-            "Fecha:T", title="Fecha (UTC)", scale=alt.Scale(type="utc"),
-            axis=alt.Axis(format="%d/%m/%Y", tickMinStep=86400000),
+            "Fecha:T", title="Fecha", scale=alt.Scale(type="utc"),
+            axis=alt.Axis(
+                format="%d/%m/%Y", tickMinStep=86400000,
+                description="Fecha local",
+            ),
         ),
     )
     bars = base.mark_bar(color="#94a3b8", binSpacing=0, orient="vertical").encode(
@@ -162,7 +269,7 @@ def render_listening_growth(snapshot: SpotySnapshot) -> None:
             axis=alt.Axis(tickMinStep=1, format="d", grid=False),
         ),
         y2=alt.Y2(datum=0),
-        tooltip=[alt.Tooltip("Fecha:N", title="Fecha (UTC)"),
+        tooltip=[alt.Tooltip("Fecha:N", title="Fecha"),
                  alt.Tooltip("Escuchas:Q", title="Escuchas", format="d")],
     )
     lines = base.transform_fold(
@@ -182,14 +289,20 @@ def render_listening_growth(snapshot: SpotySnapshot) -> None:
             domain=["Canciones", "Artistas", "Álbumes"],
             range=["#1DB954", "#2563eb", "#e76f00"],
         )),
-        tooltip=[alt.Tooltip("Fecha:N", title="Fecha (UTC)"),
+        tooltip=[alt.Tooltip("Fecha:N", title="Fecha"),
                  alt.Tooltip("Tipo:N", title="Tipo"),
                  alt.Tooltip("Acumulado:Q", title="Total acumulado", format="d")],
     )
-    st.altair_chart(
-        (bars + lines).resolve_scale(y="independent").properties(height=320),
-        width="stretch",
-    )
+    with st.container(key="spoty-desktop-growth"):
+        st.altair_chart(
+            (bars + lines).resolve_scale(y="independent").properties(height=320),
+            width="stretch",
+        )
+    with st.container(key="spoty-compact-growth"):
+        st.altair_chart(
+            compact_growth_chart(data, bars, lines, cumulative_min, axis_max),
+            width="stretch",
+        )
 
 
 def _shift_calendar_month(offset: int) -> None:
@@ -202,14 +315,14 @@ def _shift_calendar_month(offset: int) -> None:
     st.session_state["calendar_month"] = month + 1
 
 
-def render_listening_calendar(snapshot: SpotySnapshot) -> None:
+def render_listening_calendar(snapshot: SpotySnapshot, zone: tzinfo) -> None:
     st.subheader("Calendario de escuchas")
     if not snapshot.listening_events:
         st.info("Todavia no hay escuchas registradas para mostrar el calendario.")
         return
 
     daily_plays = Counter(
-        datetime.fromtimestamp(event["played_at"], timezone.utc).date()
+        datetime.fromtimestamp(event["played_at"], zone).date()
         for event in snapshot.listening_events
     )
     first_month = min(daily_plays).replace(day=1)
@@ -251,7 +364,7 @@ def render_listening_calendar(snapshot: SpotySnapshot) -> None:
         )
     with selectors[1]:
         st.selectbox(
-            "Mes (UTC)", options=range(start_month, end_month + 1),
+            "Mes", options=range(start_month, end_month + 1),
             format_func=lambda value: MONTH_NAMES[value - 1], key="calendar_month",
         )
 
@@ -275,7 +388,7 @@ def render_listening_calendar(snapshot: SpotySnapshot) -> None:
         ),
         y=alt.Y("Semana:O", sort="ascending", axis=None, title=None),
         tooltip=[
-            alt.Tooltip("Fecha:N", title="Fecha (UTC)"),
+            alt.Tooltip("Fecha:N", title="Fecha"),
             alt.Tooltip("Escuchas:Q", title="Escuchas registradas", format="d"),
         ],
     )
@@ -300,29 +413,38 @@ def render_listening_calendar(snapshot: SpotySnapshot) -> None:
             alt.datum.Escuchas == 0, alt.value("white"), alt.value("#111827"),
         ),
     )
-    st.caption(
-        "Cada casilla es un dia (UTC). La escala va de verde (1 escucha) a rojo "
-        f"(maximo historico diario: {maximum}). La escala es la misma en todos los meses. "
-        "Pasa el cursor para ver el recuento. Negro: 0 registros, "
-        "lo que no implica necesariamente que no hayas escuchado musica."
+    with st.container(key="spoty-desktop-calendar"):
+        st.caption(
+            "Cada casilla es un dia. La escala va de verde (1 escucha) a rojo "
+            f"(maximo historico diario: {maximum}). La escala es la misma en todos los meses. "
+            "Pasa el cursor para ver el recuento. Negro: 0 registros, "
+            "lo que no implica necesariamente que no hayas escuchado musica."
+        )
+        st.altair_chart((cells + labels).properties(height=280), width="stretch")
+    selected = st.session_state.get("listening_day", max(daily_plays))
+    render_mobile_calendar(
+        year, month, daily_plays, maximum,
+        selected if isinstance(selected, date) else None,
+        min(daily_plays), max(daily_plays),
     )
-    st.altair_chart((cells + labels).properties(height=280), width="stretch")
 
 
-def render_listening_day(snapshot: SpotySnapshot) -> None:
+def render_listening_day(snapshot: SpotySnapshot, zone: tzinfo) -> None:
     st.subheader("Detalle de un día")
     if not snapshot.listening_events:
         st.info("Todavía no hay escuchas registradas para mostrar el detalle diario.")
         return
 
     timed_events = [
-        (event, datetime.fromtimestamp(event["played_at"], timezone.utc))
+        (event, datetime.fromtimestamp(event["played_at"], zone))
         for event in snapshot.listening_events
     ]
     first = min(timestamp.date() for _, timestamp in timed_events)
     last = max(timestamp.date() for _, timestamp in timed_events)
+    if "listening_day" not in st.session_state:
+        st.session_state["listening_day"] = last
     selected_day = st.date_input(
-        "Día (UTC)", value=last, min_value=first, max_value=last,
+        "Día", value=None, min_value=first, max_value=last,
         format="DD/MM/YYYY", key="listening_day",
     )
     if not isinstance(selected_day, date):
@@ -347,7 +469,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
     columns[2].metric("Artistas distintos", f"{len(artist_ids):,}")
     columns[3].metric("Álbumes distintos", f"{len(album_ids):,}")
     st.caption(
-        "Las barras muestran escuchas registradas por hora (UTC), no minutos. "
+        "Las barras muestran escuchas registradas por hora, no minutos. "
         "Los artistas y álbumes se cuentan solo cuando hay metadatos disponibles."
     )
 
@@ -376,7 +498,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
     ])
     chart = alt.Chart(data).mark_bar(color="#1DB954").encode(
         x=alt.X(
-            "Hora:N", title="Hora (UTC)", sort=list(data["Hora"]),
+            "Hora:N", title="Hora", sort=list(data["Hora"]),
             axis=alt.Axis(labelAngle=0, labelOverlap=True),
         ),
         y=alt.Y(
@@ -385,7 +507,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
             axis=alt.Axis(tickMinStep=1, format="d"),
         ),
         tooltip=[
-            alt.Tooltip("Hora:N", title="Hora (UTC)"),
+            alt.Tooltip("Hora:N", title="Hora"),
             alt.Tooltip("Escuchas:Q", title="Escuchas", format="d"),
         ],
     )
@@ -396,7 +518,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
         for event, timestamp in sorted(day_events, key=lambda item: item[1], reverse=True):
             track_id = event["track_id"]
             rows.append({
-                "Hora (UTC)": timestamp.strftime("%H:%M:%S"),
+                "Hora": timestamp.strftime("%H:%M:%S"),
                 "Canción": _track_name(track_id, tracks),
                 "Artistas": _artist_names(
                     tracks.get(track_id, {}).get("artists_ids"), artists,
@@ -406,7 +528,7 @@ def render_listening_day(snapshot: SpotySnapshot) -> None:
             st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=300)
 
 
-def render_dashboard(snapshot: SpotySnapshot) -> None:
+def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
     ranking_limit: int
     tracks = {row["id"]: row for row in snapshot.tracks}
     artist_catalog = {row["id"]: row for row in snapshot.artists}
@@ -424,7 +546,7 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
             album_plays[album_id] += count
     latest = max(snapshot.listening_events, key=lambda row: row["played_at"], default=None)
     latest_text = (
-        datetime.fromtimestamp(latest["played_at"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        datetime.fromtimestamp(latest["played_at"], zone).strftime("%Y-%m-%d %H:%M")
         if latest else "Sin escuchas"
     )
 
@@ -441,10 +563,10 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
         st.caption(f"Ultima escucha registrada: {latest_text}")
 
     def render_growth() -> None:
-        render_listening_growth(snapshot)
+        render_listening_growth(snapshot, zone)
 
     def render_calendar() -> None:
-        render_listening_calendar(snapshot)
+        render_listening_calendar(snapshot, zone)
 
     def render_ranking_controls() -> None:
         nonlocal ranking_limit
@@ -458,18 +580,23 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
 
     def render_ranking(
         title: str, counts: Counter, catalog: dict[str, dict], *,
-        name_title: str, description: str, color: str,
+        name_title: str, description: str, color: str, kind: str,
+        compact_title: str, compact_color: str,
         artist_field: str | None = None,
     ) -> None:
-        st.subheader(title)
         top = counts.most_common(ranking_limit)
         if not top:
-            st.info(
-                "No hay escuchas registradas para este ranking."
-                if not plays else "No hay escuchas con metadatos para este ranking."
-            )
+            with st.container(key=f"spoty-desktop-rank-{kind}"):
+                st.subheader(title)
+                st.info(
+                    "No hay escuchas registradas para este ranking."
+                    if not plays else "No hay escuchas con metadatos para este ranking."
+                )
+            with st.container(key=f"spoty-compact-rank-{kind}"):
+                st.subheader(compact_title)
+                st.caption("Sin escuchas" if not plays else "Sin metadatos")
             return
-        ranking = []
+        ranking: list[RankingEntry] = []
         for position, (identifier, count) in enumerate(top, start=1):
             item = catalog.get(identifier, {})
             name = item.get("name") or identifier
@@ -484,12 +611,8 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
                 "Escuchas": count,
             })
         first = min(row["played_at"] for row in snapshot.listening_events)
-        start_date = datetime.fromtimestamp(first, timezone.utc).strftime("%d/%m/%Y")
-        end_date = datetime.fromtimestamp(latest["played_at"], timezone.utc).strftime("%d/%m/%Y")
-        st.caption(
-            f"Todo el historial guardado: {start_date} – {end_date} (UTC). "
-            f"{description}"
-        )
+        start_date = datetime.fromtimestamp(first, zone).strftime("%d/%m/%Y")
+        end_date = datetime.fromtimestamp(latest["played_at"], zone).strftime("%d/%m/%Y")
         tooltip = [alt.Tooltip("Nombre:N", title=name_title)]
         if artist_field:
             tooltip.append(alt.Tooltip("Artistas:N", title="Artistas"))
@@ -516,19 +639,31 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
         labels = chart.mark_text(
             align="left", dx=6, fontSize=12, color="#ffffff",
         ).encode(text=alt.Text("Escuchas:Q", format="d"))
-        st.altair_chart((bars + outline + labels).properties(height=36 * len(ranking)), width="stretch")
+        with st.container(key=f"spoty-desktop-rank-{kind}"):
+            st.subheader(title)
+            st.caption(
+                f"Todo el historial guardado: {start_date} – {end_date}. "
+                f"{description}"
+            )
+            st.altair_chart(
+                (bars + outline + labels).properties(height=36 * len(ranking)),
+                width="stretch",
+            )
+        render_mobile_ranking(kind, compact_title, ranking, compact_color)
 
     def render_top_tracks() -> None:
         render_ranking(
             f"Top {ranking_limit} canciones por escuchas registradas", plays, tracks,
             name_title="Canción", artist_field="artists_ids", color="#1DB954",
+            kind="tracks", compact_title="Canciones", compact_color="#176b48",
             description="Son reproducciones, no minutos ni solo escuchas recientes.",
         )
 
     def render_top_artists() -> None:
         render_ranking(
             f"Top {ranking_limit} artistas por escuchas registradas", artist_plays, artist_catalog,
-            name_title="Artista", color="#2563eb",
+            name_title="Artista", color="#2563eb", kind="artists",
+            compact_title="Artistas", compact_color="#174c8a",
             description=(
                 "Cada escucha cuenta para todos sus artistas. "
                 "Se excluyen escuchas sin artista asociado."
@@ -539,6 +674,7 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
         render_ranking(
             f"Top {ranking_limit} álbumes por escuchas registradas", album_plays, albums,
             name_title="Álbum", artist_field="artists", color="#e76f00",
+            kind="albums", compact_title="Álbumes", compact_color="#87500c",
             description="Se excluyen escuchas sin álbum asociado.",
         )
 
@@ -551,18 +687,40 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
         if not recent:
             return
         rows = []
+        mobile_rows: list[RecentEntry] = []
         for event in recent:
             track = tracks.get(event["track_id"], {})
+            timestamp = datetime.fromtimestamp(
+                event["played_at"], zone,
+            ).strftime("%Y-%m-%d %H:%M")
+            name = track.get("name") or event["track_id"]
+            artist_names = _artist_names(track.get("artists_ids"), artists)
+            album_id = track.get("album_id")
             rows.append({
-                "Fecha (UTC)": datetime.fromtimestamp(
-                    event["played_at"], timezone.utc,
-                ).strftime("%Y-%m-%d %H:%M"),
-                "Cancion": track.get("name") or event["track_id"],
-                "Artista": _artist_names(track.get("artists_ids"), artists),
+                "Fecha": timestamp,
+                "Cancion": name,
+                "Artista": artist_names,
+            })
+            mobile_rows.append({
+                "name": name,
+                "artists": artist_names,
+                "timestamp": timestamp,
+                "track_id": event["track_id"],
+                "album_id": album_id,
+                "image": cover_url(albums.get(album_id, {}).get("images")),
             })
         st.subheader("Escuchas recientes")
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
+        with st.container(key="spoty-desktop-recent"):
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
+        render_mobile_recent(mobile_rows)
 
+    if SMALL_SCREEN_ORIENTATION == "horizontal":
+        compact_layout = SMALL_HORIZONTAL_DASHBOARD
+    elif SMALL_SCREEN_ORIENTATION == "vertical":
+        compact_layout = VERTICAL_DASHBOARD
+    else:
+        raise ValueError("La orientacion compacta debe ser horizontal o vertical.")
+    render_mobile_styles(compact_layout.css(False))
     render_layout(
         key="spoty-dashboard",
         horizontal=HORIZONTAL_DASHBOARD,
@@ -571,7 +729,7 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
             "metrics": render_metrics,
             "growth": render_growth,
             "calendar": render_calendar,
-            "day": lambda: render_listening_day(snapshot),
+            "day": lambda: render_listening_day(snapshot, zone),
             "ranking-controls": render_ranking_controls,
             "ranking": render_top_tracks,
             "artist-ranking": render_top_artists,
@@ -586,6 +744,12 @@ def render_dashboard(snapshot: SpotySnapshot) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="spoty · Resumen", page_icon="🎵", layout="wide")
+    try:
+        zone = browser_timezone(st.context.timezone)
+    except ValueError as error:
+        st.title("spoty · Resumen de escuchas")
+        st.error(str(error))
+        return
     token = os.environ.get("SPOTY_DATA_READ_TOKEN", "").strip() or None
     if token is None:
         try:
@@ -605,7 +769,7 @@ def main() -> None:
             "con permiso de solo lectura."
         )
         return
-    render_dashboard(snapshot)
+    render_dashboard(snapshot, zone)
 
 
 if __name__ == "__main__":

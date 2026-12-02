@@ -2,4 +2,5 @@ requests
 streamlit
 pandas
 altair
+tzdata
 streamlit-template @ git+https://github.com/luiscaballeroramos/streamlit-template.git@f6dac53114bbbbefb059f4696ea92122b1471fbe

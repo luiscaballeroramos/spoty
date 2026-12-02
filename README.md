@@ -92,11 +92,20 @@ to a published Git commit in [requirements-dashboard.txt](requirements-dashboard
 Local installs and Streamlit Community Cloud use that same revision; updating it
 requires changing the pinned commit and reinstalling or redeploying. This is
 independent of the current data commit on `spoty-data/main`.
-In landscape, metrics and the growth chart use the full width, the monthly
-calendar and selected-day details share a row, and the top songs, artists and
-albums share the next row. Recent plays use the full width. In portrait, those
-regions stack automatically. The layout is fluid so the full dashboard scrolls
-as a page.
+On larger screens, landscape places the calendar beside the selected-day
+details and the three rankings in one row; portrait stacks the regions.
+Screens whose smaller viewport dimension is below 600 CSS pixels use a compact
+view in either orientation: the calendar and day details stack, while the three
+rankings remain side by side. Tablets at least 600 pixels in both dimensions
+keep the detailed view. A very short desktop window can also use the compact
+view. `SMALL_SCREEN_ORIENTATION` in `streamlit_app.py` selects the compact
+rankings' horizontal or vertical arrangement; it defaults to horizontal.
+The layout is fluid so the dashboard scrolls as a page.
+
+Dates, daily groupings and times use the browser device's timezone throughout
+the dashboard. The source timestamps are not changed. If the browser does not
+provide a supported timezone, the dashboard shows an error rather than silently
+using another one. The `tzdata` dependency supplies timezone data where needed.
 
 The combined chart shows daily registered plays as bars and cumulative distinct
 listened songs, artists and albums as lines, with independent y-axes. The bar
@@ -110,39 +119,53 @@ extended by one to keep a visible scale. The lines
 count entities from their first recorded listen across the full history, even
 when a shorter period is selected. Missing track metadata prevents the related
 artists and albums from being counted; catalog totals above may therefore differ.
-The period selector uses UTC dates through today, calendar months for the
+The period selector uses local dates through today, calendar months for the
 one-, six- and twelve-month windows, and seven days including today for the
-last-seven-days window. Each bar spans its full UTC day.
+last-seven-days window. Each bar spans its full local day. The compact chart
+labels the lines directly rather than showing a separate legend.
 Days without saved plays are shown as zero, not proof of no actual listening.
 
 The three horizontal top charts share the **Número de elementos en cada
 ranking** selector, with 5, 10, 20, 50 or 100 entries (10 by default). A
 ranking shows fewer entries if fewer are available. The charts count plays
-across the entire saved history and show its UTC date range. Each song play
-counts once for its album and once for every distinct associated artist, so
+across the entire saved history and show its local date range in the detailed
+view. Each song play counts once for its album and once for every distinct
+associated artist, so
 artist totals can exceed total plays. Plays without an associated artist or
 album are omitted from that ranking. Missing catalog names are displayed as
 IDs. Hover over a bar to read the full song, artist or album name and its play
-count.
+count in the detailed view. In the compact view, tap a truncated entry to open
+its full name, associated artists where applicable, and play count.
 
 The monthly listening calendar opens on the latest month with saved plays.
 Use the arrows beside the month/year heading or the separate **Año** and
-**Mes (UTC)** selectors to browse the history, including months with no records.
+**Mes** selectors to browse the history, including months with no records.
 Navigation stops at the first and last months in the saved history.
-Each cell represents a UTC day. Colors range from green for one registered
+Each cell represents a local day. Colors range from green for one registered
 play to red for the highest daily count in the entire saved history. All months
-and years share this scale and legend, including empty months; when the
+and years share this scale, including empty months; when the
 historical maximum is one, it stays green.
-Hover over a day for its date and exact count. Black cells mean
-zero saved records, not necessarily zero actual listening: capture gaps may exist.
+Hover over a day in the detailed view for its date and exact count. In the
+compact view, tap a day within the saved history to update the day details;
+days outside the first and last saved dates are disabled. Black cells mean zero
+saved records, not necessarily zero actual listening: capture gaps may exist.
 
 The **Detalle de un día** panel defaults to the latest day with saved plays.
-Choose any UTC date between the first and last saved days to see its registered
+Choose any local date between the first and last saved days to see its registered
 plays by hour, distinct songs, artists and albums, and one most-played song.
-Expand the daily list to see each play's UTC time, song and artists. Missing
-metadata can make artist and album counts incomplete; song or artist IDs are
+Expand the daily list to see each play's local time, song and artists. If a
+daylight-saving transition repeats an hour, both occurrences are counted in
+that hour and all plays remain in the daily list. Missing metadata can make
+artist and album counts incomplete; song or artist IDs are
 shown when names are unavailable. A day without records has a zero-filled
 hourly chart, but capture gaps mean this does not prove no music was played.
+
+The latest 50 plays remain available in the recent-play table on larger screens.
+The compact view uses cards with small, progressively loaded album artwork;
+missing artwork is marked and the text remains available. The browser requests
+available artwork from Spotify's `i.scdn.co` image host, and the card and logo
+links open Spotify. The unmodified Spotify logo is included for attribution in
+accordance with [Spotify's design guidelines](https://developer.spotify.com/documentation/design).
 
 Install the dashboard dependencies and start it from the repository root:
 
@@ -165,10 +188,10 @@ Keep this personal-data dashboard local or restrict access to it before deployin
 Use **Actualizar datos** to bypass the cache and load the latest commit on
 `main`. The UI displays the short commit ID used for its metrics.
 
-Run the reader tests without network access:
+Run the reader and dashboard tests without network access:
 
 ```powershell
-.\venv\Scripts\python.exe -m unittest tests.test_spoty_data_reader -v
+.\venv\Scripts\python.exe -m unittest tests.test_spoty_data_reader tests.test_streamlit_app -v
 ```
 
 ## Archived data and Git LFS
