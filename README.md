@@ -87,13 +87,16 @@ write to `spoty-data` or use Spotify credentials.
 The summary shows registered plays and catalog totals for songs, albums and
 artists, with a single song counter.
 
-The dashboard uses the responsive layout API developed in the adjacent
-`streamlit-template` project, included locally in [layouts.py](layouts.py) so
-the app does not depend on a sibling folder at runtime. In landscape, metrics
-and the growth chart use the full width, the monthly calendar and selected-day
-details share a row, and the top songs, artists and albums share the next row.
-Recent plays use the full width. In portrait, those regions stack automatically.
-The layout is fluid so the full dashboard scrolls as a page.
+The dashboard uses the responsive layout API from `streamlit-template`, pinned
+to a published Git commit in [requirements-dashboard.txt](requirements-dashboard.txt).
+Local installs and Streamlit Community Cloud use that same revision; updating it
+requires changing the pinned commit and reinstalling or redeploying. This is
+independent of the current data commit on `spoty-data/main`.
+In landscape, metrics and the growth chart use the full width, the monthly
+calendar and selected-day details share a row, and the top songs, artists and
+albums share the next row. Recent plays use the full width. In portrait, those
+regions stack automatically. The layout is fluid so the full dashboard scrolls
+as a page.
 
 The combined chart shows daily registered plays as bars and cumulative distinct
 listened songs, artists and albums as lines, with independent y-axes. The bar

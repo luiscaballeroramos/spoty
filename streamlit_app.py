@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from layouts import Layout, render_layout
+from streamlit_template import Layout, render_layout
 from spoty_data_reader import (
     DATA_BRANCH,
     DATA_REPOSITORY_NAME,
