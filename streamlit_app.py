@@ -76,8 +76,8 @@ SMALL_HORIZONTAL_DASHBOARD = Layout(
 
 
 @st.cache_data(ttl=300)
-def load_snapshot(token: str | None) -> SpotySnapshot:
-    return GitHubDataReader(token=token).load()
+def load_snapshot(token: str | None, use_data_core: bool = False) -> SpotySnapshot:
+    return GitHubDataReader(token=token, use_data_core=use_data_core).load()
 
 
 def _track_name(track_id: str, tracks: dict[str, dict]) -> str:
@@ -759,7 +759,10 @@ def main() -> None:
     if st.button("Actualizar datos"):
         load_snapshot.clear()
     try:
-        snapshot = load_snapshot(token)
+        backend = os.environ.get("SPOTY_DATA_CORE", "0")
+        if backend not in ("0", "1"):
+            raise ValueError("SPOTY_DATA_CORE debe ser 0 o 1.")
+        snapshot = load_snapshot(token, backend == "1")
     except (DataReadError, ValueError) as error:
         st.title("spoty · Resumen de escuchas")
         st.error(str(error))

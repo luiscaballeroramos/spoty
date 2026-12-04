@@ -84,6 +84,11 @@ configured branch once, verifies each downloaded Git blob, validates CSV
 headers and duplicate keys, and caches the result for five minutes. It does not
 write to `spoty-data` or use Spotify credentials.
 
+The shared reader is optional: install dashboard requirements and set
+`SPOTY_DATA_CORE=1` before starting the dashboard. Unset it or use `0` to keep
+the existing reader. The package is pinned; a synthetic remote test passed on
+an isolated private branch. The production dashboard remains unchanged.
+
 The summary shows registered plays and catalog totals for songs, albums and
 artists, with a single song counter.
 

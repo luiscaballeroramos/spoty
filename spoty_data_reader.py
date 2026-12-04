@@ -113,6 +113,7 @@ def parse_csv(dataset: str, content: bytes) -> tuple[dict[str, Any], ...]:
         identifier = row[identifier_field]
         if not isinstance(identifier, str) or not SPOTIFY_ID.fullmatch(identifier):
             raise DataReadError(f"{dataset}.csv tiene un identificador invalido en la linea {line}.")
+        key: str | tuple[str, int]
         if dataset == "listening_events":
             if row["schema_version"] != "1" or type(row["played_at"]) is not int or row["played_at"] < 0:
                 raise DataReadError(f"listening_events.csv tiene una escucha invalida en la linea {line}.")
@@ -138,6 +139,7 @@ class GitHubDataReader:
         token: str | None = None,
         timeout: float = 30,
         request: Callable[..., Any] = requests.get,
+        use_data_core: bool = False,
     ) -> None:
         if not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", owner):
             raise ValueError("Invalid GitHub owner.")
@@ -151,13 +153,63 @@ class GitHubDataReader:
             raise ValueError("Invalid GitHub read token.")
         if type(timeout) not in (int, float) or not 0 < timeout <= 120:
             raise ValueError("Timeout must be between 0 and 120 seconds.")
+        if type(use_data_core) is not bool:
+            raise ValueError("The storage backend selection must be a boolean.")
         self.owner = owner
         self.repository = repository
         self.branch = branch
         self.token = token
         self.timeout = timeout
+        self.use_data_core = use_data_core
         self._request = request
         self._base_url = f"https://api.github.com/repos/{owner}/{repository}"
+
+    def _load_shared(self) -> SpotySnapshot:
+        try:
+            from data_core import (
+                GitHubGitStore, GitHubHTTPError, RequestsGitHubTransport, StorageError,
+            )
+        except ModuleNotFoundError as error:
+            if error.name != "data_core":
+                raise
+            raise DataReadError("Falta instalar data-core para la lectura compartida.") from None
+
+        try:
+            transport = RequestsGitHubTransport(
+                lambda: self.token, timeout=self.timeout, max_blob_bytes=MAX_BLOB_SIZE,
+            )
+            store = GitHubGitStore(
+                self.owner, self.repository, transport, branch=self.branch,
+                allow_public=True, allow_archived=True, max_file_bytes=MAX_BLOB_SIZE,
+            )
+            commit = store.head()
+            missing = []
+            for name in CSV_COLUMNS:
+                path = f"{name}.csv"
+                entries = store.list_paths(commit, path)
+                if not entries:
+                    missing.append(name)
+                elif entries != [path]:
+                    raise DataReadError("GitHub devolvio una entrada CSV invalida.")
+            if missing:
+                raise DataReadError(
+                    f"Faltan archivos de datos en el commit seleccionado: {', '.join(sorted(missing))}."
+                )
+            datasets = {
+                name: parse_csv(name, store.read(commit, f"{name}.csv"))
+                for name in CSV_COLUMNS
+            }
+        except GitHubHTTPError as error:
+            raise DataReadError(f"GitHub rechazo la lectura de datos (HTTP {error.status}).") from None
+        except StorageError:
+            raise DataReadError("No se pudieron leer o verificar los datos de GitHub.") from None
+        return SpotySnapshot(
+            commit=commit,
+            listening_events=datasets["listening_events"],
+            tracks=datasets["tracks"],
+            artists=datasets["artists"],
+            albums=datasets["albums"],
+        )
 
     def _get_json(self, path: str) -> dict[str, Any]:
         headers = {
@@ -205,6 +257,8 @@ class GitHubDataReader:
         return content
 
     def load(self) -> SpotySnapshot:
+        if self.use_data_core:
+            return self._load_shared()
         branch = quote(self.branch, safe="")
         commit_data = self._get_json(f"/commits/{branch}")
         commit = commit_data.get("sha")

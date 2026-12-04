@@ -1,8 +1,10 @@
 import base64
 import hashlib
+import importlib.util
 import json
+import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from spoty_data_reader import DataReadError, GitHubDataReader, parse_csv
 
@@ -12,6 +14,7 @@ ARTIST_ID = "B" * 22
 ALBUM_ID = "C" * 22
 COMMIT = "1" * 40
 TREE_SHA = "2" * 40
+HAS_DATA_CORE = importlib.util.find_spec("data_core") is not None
 
 CSV_DATA = {
     "listening_events": (
@@ -41,6 +44,44 @@ def git_blob(data):
 
 
 class GitHubDataReaderTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_DATA_CORE, "data-core is an optional dependency")
+    def test_shared_reader_uses_one_revision_and_keeps_csv_validation(self):
+        store = Mock()
+        store.head.return_value = COMMIT
+        store.list_paths.side_effect = lambda revision, path: [path]
+        store.read.side_effect = lambda revision, path: CSV_DATA[path.removesuffix(".csv")]
+
+        with patch("data_core.GitHubGitStore", return_value=store) as factory:
+            snapshot = GitHubDataReader(use_data_core=True).load()
+
+        self.assertEqual(snapshot.commit, COMMIT)
+        self.assertEqual(snapshot.tracks[0]["artists_ids"], [ARTIST_ID])
+        self.assertEqual(store.read.call_count, 4)
+        self.assertTrue(all(call.args[0] == COMMIT for call in store.read.call_args_list))
+        self.assertTrue(factory.call_args.kwargs["allow_public"])
+        self.assertTrue(factory.call_args.kwargs["allow_archived"])
+
+    @unittest.skipUnless(HAS_DATA_CORE, "data-core is an optional dependency")
+    def test_shared_reader_reports_missing_and_corrupt_data(self):
+        from data_core import StorageError
+
+        store = Mock()
+        store.head.return_value = COMMIT
+        store.list_paths.side_effect = lambda revision, path: [] if path == "tracks.csv" else [path]
+        with patch("data_core.GitHubGitStore", return_value=store):
+            with self.assertRaisesRegex(DataReadError, "tracks"):
+                GitHubDataReader(use_data_core=True).load()
+            store.list_paths.side_effect = lambda revision, path: [path]
+            store.read.side_effect = StorageError("untrusted detail")
+            with self.assertRaises(DataReadError) as error:
+                GitHubDataReader(use_data_core=True).load()
+            self.assertNotIn("untrusted detail", str(error.exception))
+
+    def test_shared_reader_reports_missing_optional_dependency(self):
+        with patch.dict(sys.modules, {"data_core": None}):
+            with self.assertRaisesRegex(DataReadError, "Falta instalar data-core"):
+                GitHubDataReader(use_data_core=True).load()
+
     def test_reads_all_files_from_the_resolved_commit(self):
         blobs = {name: git_blob(content) for name, content in CSV_DATA.items()}
         tree_entries = [
