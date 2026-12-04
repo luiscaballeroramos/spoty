@@ -168,9 +168,10 @@ hourly chart, but capture gaps mean this does not prove no music was played.
 The latest 50 plays remain available in the recent-play table on larger screens.
 The compact view uses cards with small, progressively loaded album artwork;
 missing artwork is marked and the text remains available. The browser requests
-available artwork from Spotify's `i.scdn.co` image host, and the card and logo
-links open Spotify. The unmodified Spotify logo is included for attribution in
-accordance with [Spotify's design guidelines](https://developer.spotify.com/documentation/design).
+available artwork from Spotify's `i.scdn.co` image host, and the card links open
+Spotify. The dashboard does not display a Spotify attribution logo,
+although [Spotify's design guidelines](https://developer.spotify.com/documentation/design)
+require one when showing its metadata or artwork.
 
 Install the dashboard dependencies and start it from the repository root:
 

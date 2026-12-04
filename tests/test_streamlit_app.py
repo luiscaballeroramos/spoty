@@ -884,7 +884,7 @@ render_mobile_ranking("tracks", "Canciones", [{
         self.assertIn("Sin portada", markup)
         self.assertIn(f"https://open.spotify.com/track/{'a' * 22}", markup)
         self.assertIn(f"https://open.spotify.com/album/{'b' * 22}", markup)
-        self.assertIn('alt="Spotify"', markup)
+        self.assertEqual(markup.count("<img "), 1)
 
 
 if __name__ == "__main__":

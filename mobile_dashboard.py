@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import calendar
 import colorsys
 import html
@@ -8,7 +7,6 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date
-from pathlib import Path
 from typing import TypedDict
 from urllib.parse import urlsplit
 
@@ -18,7 +16,6 @@ from spoty_data_reader import SPOTIFY_ID
 
 
 LOGGER = logging.getLogger(__name__)
-LOGO = Path(__file__).parent / "assets" / "spotify-full-logo-white.svg"
 
 
 class RankingEntry(TypedDict):
@@ -209,18 +206,6 @@ def render_mobile_styles(layout_css: str) -> None:
             color: #cbd5e1;
             font-size: 0.75rem;
         }}
-        .spoty-attribution {{
-            display: inline-block;
-            margin-top: 10px;
-            padding: 6px;
-            border-radius: 4px;
-            background: #101010;
-        }}
-        .spoty-attribution img {{
-            display: block;
-            width: 70px;
-            height: auto;
-        }}
     }}
     </style>
     """)
@@ -386,12 +371,9 @@ def render_mobile_recent(rows: Sequence[RecentEntry]) -> None:
             f'<p>{artists}</p><time class="spoty-recent-time">{timestamp}</time>'
             '</div></article>'
         )
-    logo = base64.b64encode(LOGO.read_bytes()).decode("ascii")
     with st.container(key="spoty-compact-recent"):
         st.html(
             '<div class="spoty-recent-list" role="list" aria-label="Escuchas recientes">'
             + "".join(cards)
-            + '</div><a class="spoty-attribution" href="https://open.spotify.com/" '
-            'target="_blank" rel="noopener noreferrer" aria-label="Spotify">'
-            f'<img src="data:image/svg+xml;base64,{logo}" alt="Spotify"></a>'
+            + '</div>'
         )
