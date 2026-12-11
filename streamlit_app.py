@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from calendar import monthrange
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -10,16 +11,17 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
-from streamlit_template import Layout, render_layout
+from streamlit_template import CompactLayout, Layout, render_layout
 
 from mobile_dashboard import (
+    COMPACT_BREAKPOINT,
     RankingEntry,
     RecentEntry,
     cover_url,
     render_mobile_calendar,
     render_mobile_ranking,
-    render_mobile_recent,
     render_mobile_styles,
+    render_recent_cards,
 )
 from spoty_data_reader import (
     DATA_BRANCH,
@@ -73,11 +75,30 @@ SMALL_HORIZONTAL_DASHBOARD = Layout(
     rows=(1, 1, 1, 1, 1, 1, 1),
     min_height=0,
 )
+COMPACT_ONLY_CONTAINERS = (
+    "spoty-compact-growth",
+    "spoty-compact-calendar",
+    "spoty-compact-rank-tracks",
+    "spoty-compact-rank-artists",
+    "spoty-compact-rank-albums",
+)
+WIDE_ONLY_CONTAINERS = (
+    "spoty-desktop-growth",
+    "spoty-desktop-calendar",
+    "spoty-desktop-rank-tracks",
+    "spoty-desktop-rank-artists",
+    "spoty-desktop-rank-albums",
+)
+
+
+@st.cache_resource(max_entries=4, show_spinner=False)
+def snapshot_reader(token: str | None, use_data_core: bool) -> GitHubDataReader:
+    return GitHubDataReader(token=token, use_data_core=use_data_core)
 
 
 @st.cache_data(ttl=300)
 def load_snapshot(token: str | None, use_data_core: bool = False) -> SpotySnapshot:
-    return GitHubDataReader(token=token, use_data_core=use_data_core).load()
+    return snapshot_reader(token, use_data_core).load()
 
 
 def _track_name(track_id: str, tracks: dict[str, dict]) -> str:
@@ -686,8 +707,7 @@ def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
         )[:RECENT_LISTENING_LIMIT]
         if not recent:
             return
-        rows = []
-        mobile_rows: list[RecentEntry] = []
+        rows: list[RecentEntry] = []
         for event in recent:
             track = tracks.get(event["track_id"], {})
             timestamp = datetime.fromtimestamp(
@@ -697,11 +717,6 @@ def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
             artist_names = _artist_names(track.get("artists_ids"), artists)
             album_id = track.get("album_id")
             rows.append({
-                "Fecha": timestamp,
-                "Cancion": name,
-                "Artista": artist_names,
-            })
-            mobile_rows.append({
                 "name": name,
                 "artists": artist_names,
                 "timestamp": timestamp,
@@ -710,9 +725,7 @@ def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
                 "image": cover_url(albums.get(album_id, {}).get("images")),
             })
         st.subheader("Escuchas recientes")
-        with st.container(key="spoty-desktop-recent"):
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=600)
-        render_mobile_recent(mobile_rows)
+        render_recent_cards(rows)
 
     if SMALL_SCREEN_ORIENTATION == "horizontal":
         compact_layout = SMALL_HORIZONTAL_DASHBOARD
@@ -720,7 +733,7 @@ def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
         compact_layout = VERTICAL_DASHBOARD
     else:
         raise ValueError("La orientacion compacta debe ser horizontal o vertical.")
-    render_mobile_styles(compact_layout.css(False))
+    render_mobile_styles()
     render_layout(
         key="spoty-dashboard",
         horizontal=HORIZONTAL_DASHBOARD,
@@ -738,6 +751,13 @@ def render_dashboard(snapshot: SpotySnapshot, zone: tzinfo) -> None:
         },
         header=render_header,
         orientation="auto",
+        compact=CompactLayout(
+            compact_layout,
+            max_width=COMPACT_BREAKPOINT,
+            max_height=COMPACT_BREAKPOINT,
+            compact_only=COMPACT_ONLY_CONTAINERS,
+            wide_only=WIDE_ONLY_CONTAINERS,
+        ),
         height="fluid",
     )
 
@@ -756,13 +776,14 @@ def main() -> None:
             token = st.secrets.get("SPOTY_DATA_READ_TOKEN", "").strip() or None
         except StreamlitSecretNotFoundError:
             token = None
-    if st.button("Actualizar datos"):
-        load_snapshot.clear()
     try:
         backend = os.environ.get("SPOTY_DATA_CORE", "0")
         if backend not in ("0", "1"):
             raise ValueError("SPOTY_DATA_CORE debe ser 0 o 1.")
-        snapshot = load_snapshot(token, backend == "1")
+        use_data_core = backend == "1"
+        if st.button("Actualizar datos"):
+            load_snapshot.clear(token, use_data_core)
+        snapshot = load_snapshot(token, use_data_core)
     except (DataReadError, ValueError) as error:
         st.title("spoty · Resumen de escuchas")
         st.error(str(error))
@@ -775,5 +796,94 @@ def main() -> None:
     render_dashboard(snapshot, zone)
 
 
+def run_app() -> None:
+    from config import load_env_file
+    from playback_page import SESSION_KEY, process_callback, render_connection, render_player
+    from spotifyapi.playback import OAuthConfig
+
+    st.set_page_config(page_title="spoty", page_icon="🎵", layout="wide")
+    if process_callback():
+        return
+
+    def navigation_bar(account: Callable[[], None] | None = None) -> None:
+        st.html("""
+        <style>
+        .st-key-spoty-navigation { --spoty-nav-height: 2.5rem; container-type: inline-size; }
+        .st-key-spoty-navigation [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+        .st-key-spoty-navigation [data-testid="stColumn"] { min-width: 0; }
+        .st-key-spoty-navigation [data-testid="stElementContainer"]:has(> [data-testid="stPageLink"]),
+        .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] { margin-block: 0; }
+        .st-key-spoty-navigation :is([data-testid="stPageLink-NavLink"], [data-testid="stPopoverButton"]) {
+            box-sizing: border-box;
+            height: var(--spoty-nav-height);
+            min-height: var(--spoty-nav-height);
+        }
+        .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] {
+            justify-content: center;
+            line-height: normal;
+        }
+        .st-key-playback-shell .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] {
+            background: white; border: 1px solid #222; border-radius: 6px; color: #111;
+        }
+        .st-key-playback-shell .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] :is(p, span) {
+            color: #111;
+        }
+        .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] p { font-size: 0.8125rem; }
+        @container (max-width: 420px) {
+            .st-key-spoty-navigation :is([data-testid="stPageLink-NavLink"], [data-testid="stPopoverButton"]) {
+                padding-inline: 0.25rem;
+            }
+            .st-key-spoty-navigation [data-testid="stPageLink-NavLink"] > span:has([data-testid="stIconMaterial"]) {
+                display: none;
+            }
+        }
+        </style>
+        """)
+        with st.container(key="spoty-navigation", gap=None):
+            columns = st.columns(3 if account is not None else 2, gap=None)
+            with columns[0]:
+                st.page_link(summary_page, label="Resumen", icon=":material/bar_chart:", width="stretch")
+            with columns[1]:
+                st.page_link(player_page, label="Reproducción", icon=":material/headphones:", width="stretch")
+            if account is not None:
+                with columns[2]:
+                    account()
+
+    def summary() -> None:
+        navigation_bar()
+        main()
+
+    def reproduction() -> None:
+        if SESSION_KEY in st.session_state:
+            render_player(navigation_bar)
+            return
+        navigation_bar()
+        load_env_file()
+
+        def setting(name: str) -> str:
+            value = os.environ.get(name, "").strip()
+            if not value:
+                try:
+                    value = str(st.secrets.get(name, "")).strip()
+                except StreamlitSecretNotFoundError:
+                    value = ""
+            return value
+
+        try:
+            config = OAuthConfig(setting("SPOTIFY_CLIENT_ID"), setting("SPOTIFY_REDIRECT_URI"))
+        except ValueError as error:
+            st.error(str(error))
+            st.info(
+                "Configura el identificador de la aplicación y su URL de retorno en las variables "
+                "de entorno, .env o los secretos de Streamlit. No se usa el token del capturador."
+            )
+            return
+        render_connection(config)
+
+    summary_page = st.Page(summary, title="Resumen", default=True)
+    player_page = st.Page(reproduction, title="Reproducción", url_path="reproduccion")
+    st.navigation([summary_page, player_page], position="hidden").run()
+
+
 if __name__ == "__main__":
-    main()
+    run_app()

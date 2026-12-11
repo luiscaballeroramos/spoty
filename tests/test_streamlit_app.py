@@ -1,3 +1,4 @@
+import os
 import unittest
 from datetime import date, datetime, timezone
 from unittest.mock import patch
@@ -6,11 +7,15 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
-from mobile_dashboard import cover_url, render_mobile_recent
+from mobile_dashboard import cover_url, render_recent_cards
 from spoty_data_reader import SpotySnapshot
 from streamlit_app import (
-    browser_timezone, growth_period_bounds, listening_growth, main, render_dashboard,
+    COMPACT_BREAKPOINT,
+    COMPACT_ONLY_CONTAINERS, WIDE_ONLY_CONTAINERS,
+    SMALL_HORIZONTAL_DASHBOARD, VERTICAL_DASHBOARD,
+    browser_timezone, growth_period_bounds, listening_growth, load_snapshot, main, render_dashboard,
     render_listening_calendar, render_listening_day, render_listening_growth,
+    snapshot_reader,
 )
 
 
@@ -26,6 +31,12 @@ class DashboardChartTest(unittest.TestCase):
         self.assertEqual(options["key"], "spoty-dashboard")
         self.assertEqual(options["orientation"], "auto")
         self.assertEqual(options["height"], "fluid")
+        self.assertEqual(options["compact"].max_width, COMPACT_BREAKPOINT)
+        self.assertEqual(options["compact"].max_height, COMPACT_BREAKPOINT)
+        self.assertEqual(options["compact"].compact_only, COMPACT_ONLY_CONTAINERS)
+        self.assertEqual(options["compact"].wide_only, WIDE_ONLY_CONTAINERS)
+        self.assertIn("spoty-compact-growth", options["compact"].compact_only)
+        self.assertIn("spoty-desktop-growth", options["compact"].wide_only)
         self.assertEqual(
             set(options["regions"]),
             {
@@ -279,6 +290,28 @@ with patch("streamlit_app.render_listening_growth"), patch(
         self.assertEqual(streamlit.info.call_count, 5)
 
 
+class DashboardRefreshTest(unittest.TestCase):
+    def test_explicit_refresh_rechecks_github_without_discarding_the_cached_reader(self):
+        token = "test-dashboard-cache"
+        self.addCleanup(snapshot_reader.clear, token, False)
+        self.addCleanup(load_snapshot.clear, token, False)
+        with (
+            patch.dict(os.environ, {"SPOTY_DATA_READ_TOKEN": token, "SPOTY_DATA_CORE": "0"}),
+            patch("streamlit_app.GitHubDataReader") as reader,
+            patch("streamlit_app.browser_timezone", return_value=timezone.utc),
+            patch("streamlit_app.render_dashboard"),
+        ):
+            reader.return_value.load.return_value = SpotySnapshot("commit", (), (), (), ())
+            app = AppTest.from_string("from streamlit_app import main; main()").run()
+            app.run()
+            reader.return_value.load.assert_called_once()
+
+            app.button[0].click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(reader.return_value.load.call_count, 2)
+            reader.assert_called_once_with(token=token, use_data_core=False)
+
+
 class BrowserTimezoneTest(unittest.TestCase):
     def test_browser_timezone_is_required_and_invalid_names_are_reported(self):
         self.assertEqual(browser_timezone("Europe/Madrid").key, "Europe/Madrid")
@@ -325,7 +358,7 @@ class BrowserTimezoneTest(unittest.TestCase):
         ):
             with self.subTest(zone=zone.key), patch("streamlit_app.st") as streamlit, patch(
                 "mobile_dashboard.st", streamlit,
-            ), patch("streamlit_app.render_mobile_recent") as recent:
+            ), patch("streamlit_app.render_recent_cards") as recent:
                 streamlit.session_state = {}
                 streamlit.selectbox.side_effect = lambda *_, **kwargs: (
                     10 if kwargs.get("key") == "ranking_limit" else "Todo"
@@ -334,6 +367,23 @@ class BrowserTimezoneTest(unittest.TestCase):
                 render_dashboard(snapshot, zone)
                 streamlit.caption.assert_any_call(f"Ultima escucha registrada: {expected}")
                 self.assertEqual(recent.call_args.args[0][0]["timestamp"], expected)
+
+    def test_recent_plays_use_cards_without_a_table_or_a_viewport_gate(self):
+        snapshot = SpotySnapshot(
+            "commit", ({"track_id": "track", "played_at": 1714602600},), (), (), (),
+        )
+        with patch("streamlit_app.render_layout") as layout, patch(
+            "streamlit_app.st",
+        ) as streamlit, patch("mobile_dashboard.st", streamlit):
+            render_dashboard(snapshot, timezone.utc)
+            options = layout.call_args.kwargs
+            options["regions"]["recent"]()
+
+        streamlit.dataframe.assert_not_called()
+        self.assertIn('class="spoty-recent-card"', streamlit.html.call_args.args[0])
+        container_key = streamlit.container.call_args.kwargs["key"]
+        self.assertNotIn(container_key, options["compact"].compact_only)
+        self.assertNotIn(container_key, options["compact"].wide_only)
 
     def test_hourly_counts_handle_both_daylight_saving_transitions(self):
         zone = ZoneInfo("Europe/Madrid")
@@ -769,17 +819,19 @@ render_dashboard(SpotySnapshot(
 class MobileDashboardTest(unittest.TestCase):
     def test_compact_layout_can_be_set_to_horizontal_or_vertical(self):
         snapshot = SpotySnapshot("commit", (), (), (), ())
-        for orientation, expected in (
-            ("horizontal", '"ranking artist-ranking album-ranking"'),
-            ("vertical", '"ranking" "artist-ranking" "album-ranking"'),
-        ):
+        for orientation in ("horizontal", "vertical"):
             with self.subTest(orientation=orientation), patch(
                 "streamlit_app.SMALL_SCREEN_ORIENTATION", orientation,
             ), patch("streamlit_app.render_mobile_styles") as styles, patch(
                 "streamlit_app.render_layout",
-            ):
+            ) as layout:
                 render_dashboard(snapshot, timezone.utc)
-            self.assertIn(expected, styles.call_args.args[0])
+            self.assertEqual(styles.call_args.args, ())
+            compact_layout = (
+                SMALL_HORIZONTAL_DASHBOARD if orientation == "horizontal"
+                else VERTICAL_DASHBOARD
+            )
+            self.assertEqual(layout.call_args.kwargs["compact"].layout, compact_layout)
 
     def test_calendar_updates_day_detail_and_respects_history_bounds(self):
         app = AppTest.from_string("""
@@ -861,7 +913,7 @@ render_mobile_ranking("tracks", "Canciones", [{
                 self.assertIsNone(cover_url([invalid]))
 
         with patch("mobile_dashboard.st") as streamlit:
-            render_mobile_recent([
+            render_recent_cards([
                 {
                     "name": '<script>alert("x")</script>',
                     "artists": "Artista & compañía",

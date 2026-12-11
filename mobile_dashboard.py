@@ -16,6 +16,7 @@ from spoty_data_reader import SPOTIFY_ID
 
 
 LOGGER = logging.getLogger(__name__)
+COMPACT_BREAKPOINT = 599
 
 
 class RankingEntry(TypedDict):
@@ -34,23 +35,10 @@ class RecentEntry(TypedDict):
     image: str | None
 
 
-def render_mobile_styles(layout_css: str) -> None:
+def render_mobile_styles() -> None:
     st.html(f"""
     <style>
-    [data-testid="stLayoutWrapper"]:has(> [class*="st-key-spoty-compact-"]) {{
-        display: none;
-    }}
-    @media (max-width: 599px), (max-height: 599px) {{
-        [data-testid="stAppViewContainer"] .st-key-spoty-dashboard-grid {{ {layout_css} }}
-        [data-testid="stLayoutWrapper"]:has(> [class*="st-key-spoty-compact-"]) {{
-            display: flex;
-        }}
-        [data-testid="stLayoutWrapper"]:has(> [class*="st-key-spoty-desktop-"]) {{
-            display: none;
-        }}
-        .st-key-spoty-dashboard-grid > [data-testid="stLayoutWrapper"] {{
-            min-width: 0;
-        }}
+    @media (max-width: {COMPACT_BREAKPOINT}px), (max-height: {COMPACT_BREAKPOINT}px) {{
         [data-testid="stAppViewContainer"] .st-key-spoty-dashboard-ranking,
         [data-testid="stAppViewContainer"] .st-key-spoty-dashboard-artist-ranking,
         [data-testid="stAppViewContainer"] .st-key-spoty-dashboard-album-ranking {{
@@ -154,58 +142,59 @@ def render_mobile_styles(layout_css: str) -> None:
             font-size: 0.75rem;
             text-align: center;
         }}
-        .spoty-recent-list {{
-            display: grid;
-            gap: 8px;
-            max-height: 600px;
-            overflow-y: auto;
-        }}
-        .spoty-recent-card {{
-            display: flex;
-            gap: 10px;
-            min-width: 0;
-            padding: 10px;
-            border: 1px solid #536576;
-            border-radius: 8px;
-            background: #202936;
-            color: #f8fafc;
-        }}
-        .spoty-recent-cover {{
-            display: block;
-            flex: 0 0 64px;
-            width: 64px;
-            height: 64px;
-            object-fit: contain;
-        }}
-        .spoty-recent-cover-link {{
-            display: block;
-            flex: 0 0 64px;
-            width: 64px;
-            height: 64px;
-        }}
-        .spoty-cover-missing {{
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #34414c;
-            font-size: 0.6rem;
-            text-align: center;
-        }}
-        .spoty-recent-details {{
-            min-width: 0;
-            overflow-wrap: anywhere;
-        }}
-        .spoty-recent-details p {{
-            margin: 0 0 4px;
-        }}
-        .spoty-recent-details a {{
-            color: #f8fafc;
-            font-weight: 600;
-        }}
-        .spoty-recent-time {{
-            color: #cbd5e1;
-            font-size: 0.75rem;
-        }}
+    }}
+    .spoty-recent-list {{
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+        gap: 8px;
+        max-height: 600px;
+        overflow-y: auto;
+    }}
+    .spoty-recent-card {{
+        display: flex;
+        gap: 10px;
+        min-width: 0;
+        padding: 10px;
+        border: 1px solid #536576;
+        border-radius: 8px;
+        background: #202936;
+        color: #f8fafc;
+    }}
+    .spoty-recent-cover {{
+        display: block;
+        flex: 0 0 64px;
+        width: 64px;
+        height: 64px;
+        object-fit: contain;
+    }}
+    .spoty-recent-cover-link {{
+        display: block;
+        flex: 0 0 64px;
+        width: 64px;
+        height: 64px;
+    }}
+    .spoty-cover-missing {{
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #34414c;
+        font-size: 0.6rem;
+        text-align: center;
+    }}
+    .spoty-recent-details {{
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }}
+    .spoty-recent-details p {{
+        margin: 0 0 4px;
+    }}
+    .spoty-recent-details a {{
+        color: #f8fafc;
+        font-weight: 600;
+    }}
+    .spoty-recent-time {{
+        color: #cbd5e1;
+        font-size: 0.75rem;
     }}
     </style>
     """)
@@ -337,7 +326,7 @@ def cover_url(images: object) -> str | None:
     return candidate
 
 
-def render_mobile_recent(rows: Sequence[RecentEntry]) -> None:
+def render_recent_cards(rows: Sequence[RecentEntry]) -> None:
     cards = []
     for row in rows:
         name = html.escape(row["name"])
@@ -371,7 +360,7 @@ def render_mobile_recent(rows: Sequence[RecentEntry]) -> None:
             f'<p>{artists}</p><time class="spoty-recent-time">{timestamp}</time>'
             '</div></article>'
         )
-    with st.container(key="spoty-compact-recent"):
+    with st.container(key="spoty-recent"):
         st.html(
             '<div class="spoty-recent-list" role="list" aria-label="Escuchas recientes">'
             + "".join(cards)

@@ -106,7 +106,8 @@ class GitHubDataReaderTests(unittest.TestCase):
             json=lambda: responses[url.split("/repos/luiscaballeroramos/spoty-data", 1)[1]],
         ))
 
-        snapshot = GitHubDataReader(token="read-only-token", request=request).load()
+        reader = GitHubDataReader(token="read-only-token", request=request)
+        snapshot = reader.load()
 
         self.assertEqual(snapshot.commit, COMMIT)
         self.assertEqual(len(snapshot.listening_events), 1)
@@ -115,6 +116,29 @@ class GitHubDataReaderTests(unittest.TestCase):
         self.assertEqual(snapshot.albums[0]["tracks"], [TRACK_ID])
         self.assertTrue(all(call.kwargs["headers"]["Authorization"] == "Bearer read-only-token"
                             for call in request.call_args_list))
+        self.assertEqual(request.call_count, 6)
+
+        request.reset_mock()
+        self.assertEqual(reader.load(), snapshot)
+        self.assertEqual(request.call_count, 1)
+
+        request.reset_mock()
+        new_commit, new_tree = "3" * 40, "4" * 40
+        extra_event = CSV_DATA["listening_events"] + f"1,{TRACK_ID},1700000001,\\N,\\N,\\N\n".encode()
+        event_sha, event_blob = git_blob(extra_event)
+        responses["/commits/main"] = {"sha": new_commit, "commit": {"tree": {"sha": new_tree}}}
+        responses[f"/git/trees/{new_tree}?recursive=1"] = {
+            "sha": new_tree, "truncated": False, "tree": [
+                {**entry, "sha": event_sha} if entry["path"] == "listening_events.csv" else entry
+                for entry in tree_entries
+            ],
+        }
+        responses[f"/git/blobs/{event_sha}"] = event_blob
+        updated = reader.load()
+        self.assertEqual(updated.commit, new_commit)
+        self.assertEqual(len(updated.listening_events), 2)
+        self.assertEqual(updated.tracks, snapshot.tracks)
+        self.assertEqual(request.call_count, 3)
 
     def test_rejects_duplicate_listening_event_keys(self):
         duplicate = (

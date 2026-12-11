@@ -1,0 +1,87 @@
+<script>
+(() => {
+    const script = document.currentScript;
+    const shell = script.closest(".st-key-playback-shell");
+    if (!shell) return;
+
+    let grid;
+    let frame = 0;
+    let measured = new WeakMap();
+
+    function fit(element) {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const width = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        if (width <= 0 || box.height <= 1) return;
+
+        const text = element.textContent;
+        const last = measured.get(element);
+        if (last?.width === width && last.height === box.height && last.text === text) return;
+
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const setSize = size => { element.style.fontSize = `${size / 4}px`; };
+        const fits = size => {
+            setSize(size);
+            const bounds = range.getBoundingClientRect();
+            // Use an ellipsis rather than shrinking long names below readable size.
+            return (size <= 12 * 4 || bounds.width <= width)
+                && bounds.top >= box.top + .5 && bounds.bottom <= box.bottom - .5;
+        };
+        let high = Math.floor((box.height - 1) * 4);
+        if (!fits(high)) {
+            let low = 0;
+            while (low + 1 < high) {
+                const mid = Math.floor((low + high) / 2);
+                if (fits(mid)) low = mid;
+                else high = mid;
+            }
+            setSize(low);
+        }
+        measured.set(element, { width, height: box.height, text });
+    }
+
+    function update() {
+        frame = 0;
+        const nextGrid = shell.querySelector(".st-key-playback-grid");
+        if (grid !== nextGrid) {
+            resize.disconnect();
+            grid = nextGrid;
+            if (grid) resize.observe(grid);
+        }
+        for (const element of grid?.querySelectorAll(".image-card-title, .playback-card-meta > *") ?? []) {
+            fit(element);
+        }
+    }
+
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(update);
+    }
+
+    function fontsChanged() {
+        measured = new WeakMap();
+        schedule();
+    }
+
+    const tag = "spoty-playback-text-fit";
+    if (!customElements.get(tag)) {
+        customElements.define(tag, class extends HTMLElement {
+            disconnectedCallback() { this.cleanup(); }
+        });
+    }
+    const marker = document.createElement(tag);
+    marker.hidden = true;
+    const resize = new ResizeObserver(schedule);
+    const changes = new MutationObserver(schedule);
+    changes.observe(shell, { childList: true, subtree: true, characterData: true });
+    document.fonts.addEventListener("loadingdone", fontsChanged);
+    marker.cleanup = () => {
+        cancelAnimationFrame(frame);
+        resize.disconnect();
+        changes.disconnect();
+        document.fonts.removeEventListener("loadingdone", fontsChanged);
+    };
+    script.after(marker);
+    schedule();
+})();
+</script>

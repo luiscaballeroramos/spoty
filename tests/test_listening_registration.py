@@ -9,6 +9,7 @@ import publish_listening_events as publisher
 import publish_data as data_publisher
 from register.spotify_data import catalog_from_items
 from spotifyapi.spotifyclient import SpotifyClient
+from spotifyapi.request_policy import AdmissionLimited, RequestPolicy
 from spotifyapi.timestamps import parse_spotify_timestamp
 from register.listeningevent import ListeningEvent
 
@@ -34,6 +35,11 @@ CREDENTIALS = {
 
 
 class ListeningRegistrationTest(unittest.TestCase):
+    def setUp(self):
+        guard = patch("spotifyapi.request_policy.policy", RequestPolicy(min_interval=0))
+        guard.start()
+        self.addCleanup(guard.stop)
+
     def test_recent_plays_refreshes_token_and_returns_response(self):
         with (
             patch.dict(os.environ, CREDENTIALS, clear=True),
@@ -49,6 +55,27 @@ class ListeningRegistrationTest(unittest.TestCase):
             self.assertEqual(
                 get.call_args.kwargs["headers"]["Authorization"], "Bearer test-access"
             )
+
+    def test_capture_does_not_dispatch_when_history_is_not_admitted(self):
+        guard = RequestPolicy(min_interval=0)
+        url = "https://api.spotify.com/v1/me/player/recently-played"
+        for _ in range(14):
+            guard.send(url, Mock(return_value=Mock(status_code=200)))
+        with (
+            patch.dict(os.environ, {**CREDENTIALS, "SPOTY_DATA_TOKEN": "fake"}, clear=True),
+            patch.object(publisher, "load_env_file"),
+            patch.object(publisher, "publish_data") as publish,
+            patch("spotifyapi.request_policy.policy", guard),
+            patch("spotifyapi.spotifyclient.requests.post", return_value=Mock(
+                status_code=200, json=lambda: {"access_token": "fake"},
+            )) as post,
+            patch("spotifyapi.spotifyclient.requests.get") as get,
+        ):
+            with self.assertRaises(AdmissionLimited):
+                publisher.main()
+            post.assert_called_once()
+            get.assert_not_called()
+            publish.assert_not_called()
 
     def test_missing_credentials_and_http_errors_are_explicit(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -138,11 +165,17 @@ class ListeningRegistrationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "access token"):
                 SpotifyClient().get_recently_played()
             post.return_value = Mock(status_code=200, json=lambda: {"access_token": "test"})
-            get.return_value = Mock(status_code=429)
-            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+            post.reset_mock()
+            get.return_value = Mock(status_code=429, headers={"Retry-After": "7200"})
+            with self.assertRaisesRegex(RuntimeError, r"HTTP 429.*Retry-After: 7200 s"):
                 SpotifyClient().get_recently_played()
+            post.assert_called_once()
+            get.assert_called_once()
             get.return_value = Mock(status_code=200, json=lambda: {"items": None})
-            with self.assertRaisesRegex(ValueError, "recently-played"):
+            with (
+                patch("spotifyapi.request_policy.policy", RequestPolicy(min_interval=0)),
+                self.assertRaisesRegex(ValueError, "recently-played"),
+            ):
                 SpotifyClient().get_recently_played()
 
     def test_catalog_extracts_original_headers_and_deduplicates(self):

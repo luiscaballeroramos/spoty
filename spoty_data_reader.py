@@ -163,6 +163,8 @@ class GitHubDataReader:
         self.use_data_core = use_data_core
         self._request = request
         self._base_url = f"https://api.github.com/repos/{owner}/{repository}"
+        self._snapshot: SpotySnapshot | None = None
+        self._datasets: dict[tuple[str, str], tuple[dict[str, Any], ...]] = {}
 
     def _load_shared(self) -> SpotySnapshot:
         try:
@@ -183,6 +185,8 @@ class GitHubDataReader:
                 allow_public=True, allow_archived=True, max_file_bytes=MAX_BLOB_SIZE,
             )
             commit = store.head()
+            if self._snapshot is not None and self._snapshot.commit == commit:
+                return self._snapshot
             missing = []
             for name in CSV_COLUMNS:
                 path = f"{name}.csv"
@@ -203,13 +207,14 @@ class GitHubDataReader:
             raise DataReadError(f"GitHub rechazo la lectura de datos (HTTP {error.status}).") from None
         except StorageError:
             raise DataReadError("No se pudieron leer o verificar los datos de GitHub.") from None
-        return SpotySnapshot(
+        self._snapshot = SpotySnapshot(
             commit=commit,
             listening_events=datasets["listening_events"],
             tracks=datasets["tracks"],
             artists=datasets["artists"],
             albums=datasets["albums"],
         )
+        return self._snapshot
 
     def _get_json(self, path: str) -> dict[str, Any]:
         headers = {
@@ -269,6 +274,8 @@ class GitHubDataReader:
             raise DataReadError("GitHub devolvio un commit invalido.")
         if not isinstance(tree_sha, str) or not GIT_SHA.fullmatch(tree_sha):
             raise DataReadError("GitHub devolvio un arbol de archivos invalido.")
+        if self._snapshot is not None and self._snapshot.commit == commit:
+            return self._snapshot
 
         tree = self._get_json(f"/git/trees/{tree_sha}?recursive=1")
         entries = tree.get("tree")
@@ -286,17 +293,22 @@ class GitHubDataReader:
         if missing:
             raise DataReadError(f"Faltan archivos de datos en el commit seleccionado: {', '.join(sorted(missing))}.")
 
-        datasets = {
-            name: parse_csv(name, self._read_blob(blobs[name]))
-            for name in CSV_COLUMNS
-        }
-        return SpotySnapshot(
+        datasets = {}
+        previous = self._datasets
+        for name, blob_sha in blobs.items():
+            rows = previous.get((name, blob_sha))
+            if rows is None:
+                rows = parse_csv(name, self._read_blob(blob_sha))
+            datasets[name] = rows
+        self._datasets = {(name, blobs[name]): rows for name, rows in datasets.items()}
+        self._snapshot = SpotySnapshot(
             commit=commit,
             listening_events=datasets["listening_events"],
             tracks=datasets["tracks"],
             artists=datasets["artists"],
             albums=datasets["albums"],
         )
+        return self._snapshot
 
 
 def read_spoty_data(token: str | None = None) -> SpotySnapshot:
