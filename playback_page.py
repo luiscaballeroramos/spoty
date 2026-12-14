@@ -2,7 +2,7 @@
 
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from pathlib import Path
 from threading import Lock
@@ -16,8 +16,9 @@ from spotifyapi.oauth import OAuthHandoff
 from spotifyapi.request_policy import AdmissionLimited
 from spotifyapi.playback import (
     MAX_SAVED_BATCH, AuthorizationRequired, DeviceUnavailable, OAuthConfig, PlaybackClient,
-    PlaybackSnapshot, RateLimited, SpotifyError,
+    PlaybackSnapshot, RateLimited, SpotifyError, Token,
 )
+from spotifyapi.token_store import SpotifyCredentials, SpotifyTokenStore, TokenStoreError
 
 
 SESSION_KEY = "spotify_playback_session"
@@ -505,12 +506,21 @@ def process_callback() -> bool:
 
 
 @st.fragment(run_every=2)
-def render_connection(config: OAuthConfig) -> None:
+def render_connection(
+    config: OAuthConfig,
+    user_key: str | None = None,
+    token_store: SpotifyTokenStore | None = None,
+) -> None:
     st.subheader("Conectar tu Spotify")
     st.caption(
         "Autoriza en una nueva pestaña y vuelve aquí. Cada visitante controla su propia cuenta; "
-        "al recargar esta pestaña tendrás que conectar de nuevo. Necesitas Spotify Premium."
+        "necesitas Spotify Premium."
     )
+    remember = False
+    if user_key is not None and token_store is not None:
+        remember = st.checkbox("Recordar mi conexión de Spotify", value=True, key="spotify_remember_connection")
+    elif user_key is not None:
+        st.info("La conexión solo durará esta sesión. Configura PostgreSQL y la clave de cifrado para recordarla.")
     owner = st.session_state.setdefault("spotify_oauth_owner", secrets.token_urlsafe(32))
     attempt = st.session_state.get("spotify_oauth_attempt")
     pending = st.session_state.get("spotify_pending_profile")
@@ -534,10 +544,29 @@ def render_connection(config: OAuthConfig) -> None:
                     )
                 else:
                     account_id = profile["id"]
-                    st.session_state[SESSION_KEY] = PlaybackSession(
-                        client, str(profile.get("display_name") or account_id),
-                        account_key=(config.client_id, account_id),
+                    display_name = str(profile.get("display_name") or account_id)
+                    credentials = SpotifyCredentials(
+                        account_id, display_name, client.token.refresh,
+                        client.token.can_follow_artists,
                     )
+                    if user_key is not None and token_store is not None:
+                        try:
+                            if remember:
+                                client.set_refresh_handler(
+                                    _refresh_handler(token_store, user_key, credentials)
+                                )
+                                token_store.save(user_key, credentials)
+                            else:
+                                token_store.delete(user_key)
+                        except TokenStoreError:
+                            st.session_state["spotify_store_notice"] = (
+                                "No se pudo actualizar el acceso guardado; la sesión sigue activa, "
+                                "pero no se garantiza la reconexión al cerrar."
+                            )
+                    st.session_state[SESSION_KEY] = PlaybackSession(
+                        client, display_name, account_key=(config.client_id, account_id),
+                    )
+                    st.session_state["spotify_playback_user_key"] = user_key
                     del st.session_state["spotify_pending_profile"]
                     st.rerun()
             if message:
@@ -570,10 +599,45 @@ def render_connection(config: OAuthConfig) -> None:
 
 def disconnect() -> None:
     st.session_state.pop(SESSION_KEY, None)
+    st.session_state.pop("spotify_playback_user_key", None)
     st.session_state.pop(PLAYER_PROGRESS_KEY, None)
     st.session_state.pop("spotify_oauth_attempt", None)
     st.session_state.pop("spotify_oauth_owner", None)
     st.session_state.pop("spotify_pending_profile", None)
+
+
+def disconnect_spotify(
+    user_key: str | None,
+    token_store: SpotifyTokenStore | None,
+) -> None:
+    if user_key is not None and token_store is None:
+        raise TokenStoreError("Configura el almacén privado para borrar la conexión guardada.")
+    if token_store is not None and user_key is not None:
+        token_store.delete(user_key)
+    disconnect()
+
+
+def _refresh_handler(
+    token_store: SpotifyTokenStore,
+    user_key: str,
+    credentials: SpotifyCredentials,
+) -> Callable[[Token], None]:
+    def persist(token: Token) -> None:
+        try:
+            token_store.save(
+                user_key,
+                replace(
+                    credentials, refresh_token=token.refresh,
+                    can_follow_artists=token.can_follow_artists,
+                ),
+            )
+        except TokenStoreError:
+            raise SpotifyError(
+                "Spotify renovó el acceso, pero no se pudo guardar la nueva conexión. "
+                "Vuelve a conectar antes de cerrar esta sesión."
+            ) from None
+
+    return persist
 
 
 def playback_session() -> PlaybackSession:
@@ -593,7 +657,9 @@ def playback_session() -> PlaybackSession:
         values.setdefault("retry_at", session.next_poll if session.error else 0)
         if "last_updated" not in values and not session.error:
             values["next_poll"] = 0
-        values["client"] = PlaybackClient(session.client.config, session.client.token)
+        client = PlaybackClient(session.client.config, session.client.token)
+        client.set_refresh_handler(getattr(session.client, "_refresh_handler", None))
+        values["client"] = client
         session = PlaybackSession(**values)
         st.session_state[SESSION_KEY] = session
     return session
@@ -718,9 +784,17 @@ def show_player_message(session: PlaybackSession) -> None:
 
 
 @st.fragment(run_every=PLAYER_REFRESH_SECONDS)
-def render_player(navigation: Callable[[Callable[[], None]], None]) -> None:
+def render_player(
+    navigation: Callable[[Callable[[], None]], None],
+    user_key: str | None = None,
+    token_store: SpotifyTokenStore | None = None,
+    logout: Callable[[], None] | None = None,
+) -> None:
     session = playback_session()
     session.poll()
+    store_notice = st.session_state.pop("spotify_store_notice", None)
+    if store_notice:
+        st.warning(store_notice)
     st.html("""
     <style>
     [data-testid="stMain"]:has(.st-key-playback-shell) { overflow: hidden; }
@@ -835,13 +909,26 @@ def render_player(navigation: Callable[[Callable[[], None]], None]) -> None:
             st.write(session.name)
             st.caption(session.device_name or "Sin dispositivo activo")
             st.link_button("Abrir Spotify", "https://open.spotify.com")
-            st.caption("Desconectar borra esta sesión, pero no revoca los permisos en Spotify.")
-            if st.button("Desconectar"):
-                disconnect()
-                st.rerun()
+            st.caption("Desconectar Spotify borra el acceso recordado; cerrar sesión de Google lo conserva.")
+
+            def remove_spotify() -> None:
+                try:
+                    disconnect_spotify(user_key, token_store)
+                except TokenStoreError as error:
+                    st.error(str(error))
+                else:
+                    st.rerun()
+
+            st.button("Desconectar Spotify", on_click=remove_spotify)
+            if logout is not None:
+                st.button("Cerrar sesión de Google", on_click=logout)
             if session.needs_auth and st.button("Volver a conectar"):
-                disconnect()
-                st.rerun()
+                try:
+                    disconnect_spotify(user_key, token_store)
+                except TokenStoreError as error:
+                    st.error(str(error))
+                else:
+                    st.rerun()
             refresh_label = (
                 "Ya abrí Spotify: comprobar"
                 if session.waiting_for_device else "Actualizar reproducción"

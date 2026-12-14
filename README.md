@@ -19,9 +19,9 @@ Controla Spotify en un dispositivo activo; no reproduce audio en el navegador.
 - Cada visitante pulsa **Conectar Spotify**, autoriza en otra pestaña y
   vuelve a la original. OAuth usa PKCE y permisos de reproducción,
   historial reciente y favoritos. Requiere Premium y acceso autorizado a la app.
-- Los tokens permanecen en la sesión, no en `.cache` ni en archivos.
-  No se usa `SPOTIFY_REFRESH_TOKEN` del capturador. Recargar exige reconectar.
-  **Desconectar** borra la sesión; revocar permisos se hace en Spotify.
+- Reproducción requiere iniciar sesión con Google. El token de Spotify se guarda
+  cifrado en PostgreSQL y asociado a esa identidad. No se usa el token del capturador.
+- **Cerrar sesión de Google** conserva la conexión; **Desconectar Spotify** la borra.
 - El retorno OAuth entrega la cuenta solo a la pestaña iniciadora.
   La autorización pendiente caduca en 10 minutos. El flujo requiere un único
   proceso servidor (o afinidad al mismo proceso); no implementa sesiones distribuidas.
@@ -53,6 +53,24 @@ Controla Spotify en un dispositivo activo; no reproduce audio en el navegador.
 | Resumen | Cero llamadas a Spotify. GitHub se consulta al cargar si no hay caché válida de 5 min, o al pulsar **Actualizar datos**; no hay temporizador de red. El lector normal hace 6 peticiones en frío, 1 si el commit no cambió y, al cambiar, 2 más una por cada CSV modificado. El lector `data-core` también ahorra las descargas si el commit no cambia. |
 | Captura y publicación | Solo al ejecutar el script o disparar su workflow manualmente o por cron externo: una renovación de token y una lectura de hasta 50 escuchas. Después, GitHub recibe un `repository_dispatch` por lote no vacío; el escritor de `spoty-data` reacciona al evento y no consulta a Spotify. El repositorio no fija el intervalo del cron externo. |
 | Portadas y enlaces | El navegador puede descargar portadas desde el CDN al mostrarlas y sigue los enlaces solo al pulsarlos. No son consultas a la Web API de Spotify. |
+
+### Acceso y conexión recordada
+
+En Streamlit Secrets configura [OIDC de Google](https://docs.streamlit.io/develop/tutorials/authentication/google) en `[auth]` (`redirect_uri`,
+`cookie_secret`, `client_id`, `client_secret`, `server_metadata_url`) y las
+claves `SPOTIFY_ALLOWED_EMAIL`, `SPOTIFY_TOKEN_DB_URL` y
+`SPOTIFY_TOKEN_ENCRYPTION_KEY`. Registra como retorno de Google
+`https://luispoty.streamlit.app/oauth2callback`. Sin configurar Google, solo se puede
+usar **Resumen**. PostgreSQL crea la tabla al usar el almacén por primera vez.
+
+Genera la clave de cifrado con:
+
+```powershell
+.\venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+La sesión de Google dura hasta 30 días; volver a iniciar sesión no requiere
+autorizar Spotify otra vez. La base y la clave deben ser privadas.
 
 ### Límites preventivos y opciones futuras
 

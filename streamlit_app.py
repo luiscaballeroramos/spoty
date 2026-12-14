@@ -798,8 +798,15 @@ def main() -> None:
 
 def run_app() -> None:
     from config import load_env_file
-    from playback_page import SESSION_KEY, process_callback, render_connection, render_player
-    from spotifyapi.playback import OAuthConfig
+    from playback_page import (
+        SESSION_KEY, PlaybackSession, _refresh_handler, disconnect, process_callback,
+        render_connection, render_player,
+    )
+    from spotifyapi.playback import OAuthConfig, PlaybackClient, Token
+    from spotifyapi.token_store import SpotifyTokenStore, TokenStoreError
+    from spotifyapi.user_auth import (
+        UserAuthError, authorize_google_user, google_auth_configured,
+    )
 
     st.set_page_config(page_title="spoty", page_icon="🎵", layout="wide")
     if process_callback():
@@ -854,10 +861,6 @@ def run_app() -> None:
         main()
 
     def reproduction() -> None:
-        if SESSION_KEY in st.session_state:
-            render_player(navigation_bar)
-            return
-        navigation_bar()
         load_env_file()
 
         def setting(name: str) -> str:
@@ -869,6 +872,39 @@ def run_app() -> None:
                     value = ""
             return value
 
+        navigation_bar()
+        try:
+            login_configured = google_auth_configured(st.secrets)
+        except StreamlitSecretNotFoundError:
+            login_configured = False
+        if not login_configured:
+            st.error("Reproducción requiere iniciar sesión con Google.")
+            st.info("Configura la autenticación OIDC de Google en los secretos de Streamlit.")
+            return
+        allowed_email = setting("SPOTIFY_ALLOWED_EMAIL")
+        if not allowed_email:
+            st.error("Configura SPOTIFY_ALLOWED_EMAIL para proteger el acceso a Reproducción.")
+            return
+        if not st.user.is_logged_in:
+            st.info("Inicia sesión con la cuenta autorizada para acceder a Reproducción.")
+            st.button("Acceder con Google", on_click=st.login, type="primary")
+            return
+
+        try:
+            identity = authorize_google_user(
+                {name: st.user.get(name) for name in ("sub", "email", "email_verified")},
+                logged_in=True,
+                allowed_email=allowed_email,
+                client_id=str(st.secrets["auth"]["client_id"]),
+            )
+        except (KeyError, UserAuthError) as error:
+            st.error(str(error) or "No se pudo verificar la cuenta de Google.")
+            st.button("Cerrar sesión de Google", on_click=st.logout)
+            return
+        if identity is None:
+            st.error("Inicia sesión con la cuenta autorizada para acceder a Reproducción.")
+            return
+
         try:
             config = OAuthConfig(setting("SPOTIFY_CLIENT_ID"), setting("SPOTIFY_REDIRECT_URI"))
         except ValueError as error:
@@ -878,7 +914,54 @@ def run_app() -> None:
                 "de entorno, .env o los secretos de Streamlit. No se usa el token del capturador."
             )
             return
-        render_connection(config)
+
+        database_url = setting("SPOTIFY_TOKEN_DB_URL")
+        encryption_key = setting("SPOTIFY_TOKEN_ENCRYPTION_KEY")
+        token_store = None
+        if database_url or encryption_key:
+            try:
+                token_store = SpotifyTokenStore(database_url, encryption_key)
+            except TokenStoreError as error:
+                st.error(str(error))
+        else:
+            st.info("Para recordar Spotify, configura PostgreSQL y SPOTIFY_TOKEN_ENCRYPTION_KEY.")
+
+        if st.session_state.get("spotify_auth_user_key") != identity.key:
+            if SESSION_KEY in st.session_state:
+                disconnect()
+            st.session_state.pop("spotify_restored_user", None)
+            st.session_state["spotify_auth_user_key"] = identity.key
+
+        if SESSION_KEY in st.session_state:
+            render_player(
+                navigation_bar, user_key=identity.key, token_store=token_store, logout=st.logout,
+            )
+            return
+
+        if token_store is not None and st.session_state.get("spotify_restored_user") != identity.key:
+            st.session_state["spotify_restored_user"] = identity.key
+            try:
+                credentials = token_store.load(identity.key)
+            except TokenStoreError as error:
+                st.error(str(error))
+                if st.button("Reintentar recuperar conexión", key="spotify-token-store-retry"):
+                    st.session_state.pop("spotify_restored_user", None)
+                    st.rerun()
+            else:
+                if credentials is not None:
+                    token = Token("", credentials.refresh_token, 0, credentials.can_follow_artists)
+                    client = PlaybackClient(config, token)
+                    client.set_refresh_handler(
+                        _refresh_handler(token_store, identity.key, credentials)
+                    )
+                    st.session_state[SESSION_KEY] = PlaybackSession(
+                        client, credentials.display_name,
+                        account_key=(config.client_id, credentials.account_id),
+                    )
+                    st.session_state["spotify_playback_user_key"] = identity.key
+                    st.rerun()
+
+        render_connection(config, identity.key, token_store)
 
     summary_page = st.Page(summary, title="Resumen", default=True)
     player_page = st.Page(reproduction, title="Reproducción", url_path="reproduccion")

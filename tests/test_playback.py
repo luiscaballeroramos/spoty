@@ -12,7 +12,7 @@ import requests
 from streamlit.testing.v1 import AppTest
 
 from playback_page import (
-    PLAYER_TOAST_KEY, SESSION_KEY, PlaybackSession, playback_session,
+    PLAYER_TOAST_KEY, SESSION_KEY, PlaybackSession, _refresh_handler, disconnect_spotify, playback_session,
     render_player_progress, show_player_message, track_from,
 )
 from spotifyapi.oauth import OAuthHandoff
@@ -21,6 +21,7 @@ from spotifyapi.playback import (
     AuthorizationRequired, DeviceUnavailable, OAuthConfig, PlaybackClient, PlaybackSnapshot,
     RateLimited, SCOPES, SpotifyError, Token,
 )
+from spotifyapi.token_store import SpotifyCredentials, TokenStoreError
 
 
 CONFIG = OAuthConfig("test-client", "http://127.0.0.1:8502/")
@@ -50,6 +51,39 @@ def token_response(refresh="refresh-test", **kwargs):
 
 
 class AuthorizationTests(unittest.TestCase):
+    def test_disconnect_keeps_session_when_persistent_deletion_is_unavailable(self):
+        state = {SESSION_KEY: object(), "spotify_playback_user_key": "a" * 64}
+        with patch("playback_page.st.session_state", state):
+            with self.assertRaisesRegex(TokenStoreError, "almacén privado"):
+                disconnect_spotify("a" * 64, None)
+        self.assertIn(SESSION_KEY, state)
+
+    def test_connection_can_remember_a_token_for_the_authenticated_user(self):
+        app = AppTest.from_string("""
+import streamlit as st
+from unittest.mock import Mock
+from playback_page import SESSION_KEY, render_connection
+from tests.test_playback import CONFIG
+if SESSION_KEY not in st.session_state:
+    st.session_state.setdefault("spotify_oauth_attempt", ("state", "url"))
+store = st.session_state.setdefault("token_store", Mock())
+render_connection(CONFIG, "a" * 64, store)
+""")
+        with (
+            patch("playback_page.oauth_handoff") as handoff,
+            patch("playback_page.PlaybackClient.profile", return_value={"id": "spotify-user", "display_name": "User"}),
+        ):
+            handoff.return_value.take.return_value = Token("access", "refresh", 1000)
+            app.run()
+        self.assertFalse(app.exception)
+        store = app.session_state["token_store"]
+        store.save.assert_called_once()
+        user_key, credentials = store.save.call_args.args
+        self.assertEqual(user_key, "a" * 64)
+        self.assertEqual(credentials.account_id, "spotify-user")
+        self.assertEqual(credentials.refresh_token, "refresh")
+        self.assertEqual(app.session_state["spotify_playback_user_key"], user_key)
+
     def test_profile_limit_keeps_authorized_client_for_manual_completion(self):
         app = AppTest.from_string("""
 import streamlit as st
@@ -408,6 +442,39 @@ class PlaybackClientTests(unittest.TestCase):
         self.assertEqual(first.token.refresh, "refresh-a")
         self.assertEqual(send.call_args_list[1].kwargs["headers"]["Authorization"], "Bearer access-test")
         self.assertEqual(send.call_args_list[2].kwargs["headers"]["Authorization"], "Bearer b")
+
+    def test_rotated_refresh_token_is_forwarded_to_persistence_handler(self):
+        client = PlaybackClient(CONFIG, Token("a", "refresh-old", 0))
+        persisted = []
+        client.set_refresh_handler(lambda token: persisted.append(token.refresh))
+        with patch("spotifyapi.playback.requests.request", side_effect=[
+            token_response(refresh="refresh-new"), response(STATE),
+        ]):
+            client.playback()
+        self.assertEqual(client.token.refresh, "refresh-new")
+        self.assertEqual(persisted, ["refresh-new"])
+
+    def test_refresh_handler_persists_rotated_token_and_scopes(self):
+        store = Mock()
+        credentials = SpotifyCredentials("spotify-id", "User", "old-refresh", False)
+        handler = _refresh_handler(store, "a" * 64, credentials)
+
+        handler(Token("access", "new-refresh", 1000, True))
+
+        store.save.assert_called_once()
+        user_key, saved = store.save.call_args.args
+        self.assertEqual(user_key, "a" * 64)
+        self.assertEqual(saved.refresh_token, "new-refresh")
+        self.assertTrue(saved.can_follow_artists)
+
+    def test_refresh_handler_surfaces_storage_failures(self):
+        store = Mock()
+        store.save.side_effect = TokenStoreError("database down")
+        handler = _refresh_handler(
+            store, "a" * 64, SpotifyCredentials("spotify-id", "User", "refresh", False),
+        )
+        with self.assertRaisesRegex(SpotifyError, "no se pudo guardar"):
+            handler(Token("access", "rotated", 1000, False))
 
     def test_commands_not_retried_and_http_errors_are_explained(self):
         client = PlaybackClient(CONFIG, Token("a", "r", time.monotonic() + 3600))

@@ -1,6 +1,8 @@
 import os
 import unittest
 from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -17,6 +19,22 @@ from streamlit_app import (
     render_listening_calendar, render_listening_day, render_listening_growth,
     snapshot_reader,
 )
+
+
+class DashboardStartupTest(unittest.TestCase):
+    def test_application_entry_point_opens_the_public_summary(self):
+        app = AppTest.from_file(Path(__file__).resolve().parents[1] / "streamlit_app.py")
+        with (
+            patch.dict(os.environ, {"SPOTY_DATA_READ_TOKEN": "test-startup", "SPOTY_DATA_CORE": "0"}),
+            patch("streamlit.context", SimpleNamespace(timezone="UTC")),
+            patch("spoty_data_reader.GitHubDataReader") as reader,
+        ):
+            reader.return_value.load.return_value = SpotySnapshot("commit", (), (), (), ())
+            app.run()
+
+        self.assertFalse(app.exception, [item.message for item in app.exception])
+        self.assertFalse(app.error)
+        self.assertEqual(app.title[0].value, "spoty · Resumen de escuchas")
 
 
 class DashboardChartTest(unittest.TestCase):

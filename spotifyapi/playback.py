@@ -1,6 +1,7 @@
 """Per-visitor Spotify access. Never reads the capture service's refresh token."""
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -132,6 +133,10 @@ class PlaybackClient:
     def __init__(self, config: OAuthConfig, token: Token):
         self.config = config
         self.token = token
+        self._refresh_handler: Callable[[Token], None] | None = None
+
+    def set_refresh_handler(self, handler: Callable[[Token], None] | None) -> None:
+        self._refresh_handler = handler
 
     def api(self, method: str, path: str, **kwargs: Any) -> Any:
         if self.token.expires_at <= time.monotonic() + 30:
@@ -140,6 +145,8 @@ class PlaybackClient:
                 "client_id": self.config.client_id,
             })
             self.token = Token.from_response(response, self.token)
+            if self._refresh_handler is not None:
+                self._refresh_handler(self.token)
         response = request(
             method, f"https://api.spotify.com/v1/{path}",
             headers={"Authorization": f"Bearer {self.token.access}"}, **kwargs,
